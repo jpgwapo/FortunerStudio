@@ -1,0 +1,5 @@
+Package {
+    name: "fortuner24"
+    version: "1.0.0"
+    ffi: Ffi { symbols: ["wheel_opening", "body_x", "sill", "belt", "roof", "glass", "shadow", "bonnet", "trim_width"] }
+}

@@ -1,0 +1,119 @@
+namespace fortuner24
+
+// Dimensions are in millimetres. The ground is zero; +Z is the nose.
+fn mag(a: f64) -> f64 {
+    if a < 0.0 { return -a }
+    a
+}
+fn sq(a: f64) -> f64 { a*a }
+fn smooth(a: f64, b: f64, x: f64) -> f64 {
+    let t = (x-a)/(b-a)
+    if t <= 0.0 { return 0.0 }
+    if t >= 1.0 { return 1.0 }
+    t*t*(3.0-2.0*t)
+}
+fn bump(t: f64) -> f64 {
+    1.0 / sq(1.0+sq(t))
+}
+fn profile(x: f64, x0: f64, y0: f64, m0: f64, x1: f64, y1: f64, m1: f64) -> f64 {
+    let d = x1-x0
+    let t = (x-x0)/d
+    y0 + (y1-y0)*t*t*(3.0-2.0*t) + d*t*(1.0-t)*((1.0-t)*m0-t*m1)
+}
+
+// The black flares follow a flattened crown and tighten rapidly below the shoulder.
+@export("sill")
+pub fn sill(z: f64) -> f64 {
+    434.0-22.0*smooth(-912.0,920.0,z)+66.0*smooth(-897.0,-2050.0,z)-7.0*smooth(1610.0,1870.0,z)
+}
+@export("trim_width")
+pub fn trim_width(z: f64) -> f64 {
+    if z > 0.0 { return 49.0 }
+    45.0
+}
+@export("wheel_opening")
+pub fn wheel_opening(z: f64, outer: f64) -> f64 {
+    let rear = z < 0.0
+    let r = mag(z)-1372.5
+    let w = trim_width(z)*outer
+    let d = mag(r)/(478.0+w)
+    let low = sill(z)
+    if d >= 1.0 { return low }
+    let extra = if rear { 41.0 } else { 0.0 }
+    let top = 853.0+extra+w
+    if d < 0.47 { return profile(d,0.0,top,0.0,0.47,top-23.0,-117.0) }
+    if d < 0.80 { return profile(d,0.47,top-23.0,-117.0,0.80,top-138.0,-623.0) }
+    profile(d,0.80,top-138.0,-623.0,1.0,low,-1810.0)
+}
+
+// Top edge of the painted side. The upsweep is the rear quarter's window kick.
+@export("belt")
+pub fn belt(z: f64) -> f64 {
+    if z > 820.0 { return profile(z,820.0,1238.0,0.008,1660.0,1125.0,-0.128) }
+    1238.0+57.0*smooth(810.0,-1150.0,z)+101.0*smooth(-847.0,-1215.0,z)-40.0*smooth(-1490.0,-2225.0,z)
+}
+
+// A longitudinal character crease, concave lower doors, swollen wheel shoulders,
+// and the shallow pockets behind the handles. Shared with panel lines and arches.
+@export("body_x")
+pub fn body_x(z: f64, y: f64) -> f64 {
+    let arch = mag(mag(z)-1372.5)
+    let bulge = 1.0-smooth(120.0,706.0,arch)
+    let b = 889.0 + 10.0*smooth(550.0,-1600.0,z) + 23.0*bulge
+    let lower = -46.0*(1.0-smooth(415.0,699.0,y)) - 7.5*bump((y-566.0)/25.0)*(1.0-smooth(710.0,1100.0,mag(z)))
+    let seam = 972.0-0.036*z+28.0*bulge
+    let shoulder = 11.0*bump((y-seam)/99.0)+4.2*(1.0-smooth(seam-21.0,seam+11.0,y))
+    let top = belt(z)
+    let pinch = 1.0-smooth(889.0,1660.0,z)
+    let turn = (-32.0-43.0*pinch-30.0*bulge*pinch)*sq(smooth(top-289.0,top+45.0,y))
+    let pocket = 13.0*(bump((z+32.0)/93.0)*bump((y-1105.0)/48.0)+bump((z+1060.0)/93.0)*bump((y-1141.0)/48.0))
+    b + lower + shoulder + turn - pocket
+}
+
+@export("glass")
+pub fn glass(z: f64, y: f64) -> f64 {
+    let d = (y-1245.0)/500.0
+    832.0-89.0*d-72.0*sq(d)-16.0*sq((z+540.0)/1560.0)-26.0*smooth(-1350.0,-2170.0,z)
+}
+@export("roof")
+pub fn roof(z: f64, x: f64) -> f64 {
+    let r = x/720.0
+    let end = smooth(-1250.0,-2180.0,z)
+    1798.0 - 21.0*sq((z+704.0)/1470.0) - 33.0*end - 40.0*smooth(31.0,462.0,z) - 24.0*sq(r) - 35.0*sq(sq(sq(r)))
+}
+@export("bonnet")
+pub fn bonnet(u: f64, t: f64) -> f64 {
+    let fold = bump((u-0.692+0.103*t)/0.095)
+    let basin = bump((u-0.486+0.09*t)/0.21)
+    let bow = (1.0-u*u)*(36.0-9.0*basin)
+    (bow+11.0*fold)*4.0*t*(1.0-t)
+}
+
+// Integrated contact term at the sweep, with a small, dense umbra under each tyre.
+@export("shadow")
+pub fn shadow(x: f64, z: f64) -> f64 {
+    let u = mag(x)-775.0
+    let v = mag(z)-1372.5
+    let heel = 1.0/(1.0+sq(sq(sq(u/174.0)))+sq(sq(v/222.0)))
+    let patch = 1.0/(1.0+sq(sq(u/251.0))+sq(v/282.0))
+    let near = 1.0/(1.0+sq(sq(x/1010.0))+sq(sq(z/2280.0)))
+    let halo = 1.0/(1.0+sq(x/1410.0)+sq(z/2730.0))
+    let under = 1.0/(1.0+sq(sq(sq(x/921.0)))+sq(sq(sq(z/2190.0))))
+    let edge = 1.0/(1.0+sq(sq((x-74.0)/986.0))+sq(sq((z+90.0)/2330.0)))
+    (1.0-0.32*halo)*(1.0-0.69*near)*(1.0-0.96*under)*(1.0-heel)*(1.0-0.87*patch)*(1.0-0.59*edge)
+}
+
+test "front and rear axle clearance" {
+    assert wheel_opening(1372.5,0.0) > 772.0
+    assert wheel_opening(-1372.5,0.0) > wheel_opening(1372.5,0.0)
+    assert wheel_opening(0.0,1.0) == sill(0.0)
+}
+test "glass sweeps up over rear wheel" {
+    assert belt(-1400.0) > belt(-800.0)+90.0
+    assert glass(0.0,1710.0) < glass(0.0,1250.0)
+}
+test "shadow is deepest at the contact patches" {
+    assert shadow(775.0,1372.5) == 0.0
+    assert shadow(-775.0,-1372.5) == 0.0
+    assert shadow(0.0,0.0) < shadow(1400.0,0.0)
+}

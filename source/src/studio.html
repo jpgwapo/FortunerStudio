@@ -1,0 +1,1437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blood studio with lens blur (Copy)</title>
+<link rel="artifact-thumbnail" href="thumb.png">
+<meta name="claude:search" content="A real-time 3D render viewport with a camera-like lens blur. It opens on a single-seater racing car seen close from behind its rear wheel, with the far side softly out of focus; a pod camera, a coffee grinder and a glazed cup can be chosen too. Drag to turn, pinch to zoom, tap the picture to choose what stays sharp, and set the amount of blur in the settings sidebar.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root { color-scheme: light; --ink: #17191c; --soft: #63686e; --line: rgba(23,25,28,.12); }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { background: linear-gradient(#e2e2e3, #e9e9ea 50%, #eeeef0); color: var(--ink); font: 15px/1.3 -apple-system, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+#stage { position: fixed; inset: 0; touch-action: none; cursor: grab; outline: none; -webkit-user-select: none; user-select: none; }
+#stage:active { cursor: grabbing; }
+#stage:focus-visible { box-shadow: inset 0 0 0 3px var(--ink); }
+#live { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .35s; }
+#note { position: fixed; left: 50%; top: 50%; translate: -50% -50%; max-width: 32ch; margin: 0; text-align: center; color: var(--soft); pointer-events: none; }
+#note:empty { display: none; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+:is(button, input, [tabindex]):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* The settings, in the look of DialKit by Josh Puckett (MIT, github.com/joshpuckett/dialkit): a sidebar, or a panel along the bottom on a narrow screen. */
+#gear, #sheet { color-scheme: dark; --ink: #f7f7f7; --soft: rgba(255,255,255,.7); --faint: rgba(255,255,255,.42); --line: rgba(255,255,255,.09); --panel: #202021; --well: #2c2c2d; --up: #444445; --tall: 36px; color: var(--ink); background: var(--panel); font-size: 13px; }
+#gear { position: fixed; top: calc(16px + env(safe-area-inset-top)); right: calc(16px + env(safe-area-inset-right)); width: 44px; height: 44px; border-radius: 50%; box-shadow: 0 4px 16px rgba(0,0,0,.2); display: grid; place-items: center; transition: opacity .2s, scale .2s; }
+#gear svg { width: 20px; height: 20px; }
+.open #gear { opacity: 0; scale: .8; pointer-events: none; visibility: hidden; }
+#sheet { position: fixed; top: calc(16px + env(safe-area-inset-top)); right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); width: 292px; display: flex; flex-direction: column; border-radius: 14px; box-shadow: 0 8px 32px rgba(0,0,0,.24); overflow: hidden; translate: calc(100% + 40px) 0; visibility: hidden; transition: translate .38s cubic-bezier(.2,.85,.25,1), visibility 0s .38s; -webkit-user-select: none; user-select: none; }
+.open #sheet { translate: 0 var(--pull, 0px); visibility: visible; transition: translate .38s cubic-bezier(.2,.85,.25,1); }
+#sheet.held { transition: none !important; }
+#sheet :is(button, input, select, [tabindex]):focus-visible { outline-offset: -2px; }
+#grip { display: none; }
+#top { flex: none; display: flex; align-items: center; padding: 6px 4px 4px 14px; }
+#top h2 { flex: 1; margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.round { flex: none; width: 36px; height: 36px; border-radius: 8px; display: grid; place-items: center; color: var(--soft); }
+.round svg { width: 18px; height: 18px; }
+#all { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 12px 12px; scrollbar-width: thin; scrollbar-color: var(--up) transparent; }
+#copy { width: 100%; height: var(--tall); margin-bottom: 8px; border-radius: 8px; background: #fff; color: #1b1b1c; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; }
+#copy svg { width: 16px; height: 16px; }
+#sheet #copy:focus-visible { outline-color: #1b1b1c; }
+.paste { display: block; width: 100%; height: 96px; margin-bottom: 8px; border: 0; border-radius: 8px; padding: 10px; font: 16px ui-monospace, monospace; color: inherit; background: var(--well); -webkit-user-select: text; user-select: text; }
+.folder { width: 100%; height: 40px; margin-top: 4px; padding: 0 6px 0 2px; display: flex; align-items: center; justify-content: space-between; color: var(--soft); font-weight: 600; }
+.folder svg, .pick svg { width: 14px; height: 14px; transition: rotate .2s; }
+.folder[aria-expanded=false] svg { rotate: -90deg; }
+.page[hidden] { display: none; }
+.group { border-radius: 8px; background: var(--well); overflow: hidden; }
+.group + .group { margin-top: 8px; }
+.group > * + * { border-top: 1px solid var(--line); }
+.line { position: relative; min-height: var(--tall); padding: 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--soft); }
+.line output { color: var(--ink); font-variant-numeric: tabular-nums; }
+.dial { cursor: ew-resize; touch-action: pan-y; overflow: hidden; }
+.dial > * { position: relative; pointer-events: none; }
+.dial::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--at, 50%); background: var(--up); }
+.dial::after { content: ""; position: absolute; top: 50%; left: clamp(5px, calc(var(--at, 50%) - 6px), calc(100% - 8px)); width: 3px; height: 20px; margin-top: -10px; border-radius: 2px; background: #fff; opacity: 0; transition: opacity .15s; }
+.dial.held { background: rgba(255,255,255,.05); }
+.dial.held::after { opacity: .95; }
+@media (hover: hover) { .dial:hover::after { opacity: .5; } .dial.held:hover::after { opacity: .95; } .act:hover, .round:hover { background: rgba(255,255,255,.06); } .folder:hover { color: var(--ink); } }
+.dial input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+.line:has(input:focus-visible, select:focus-visible) { box-shadow: inset 0 0 0 2px var(--ink); border-radius: 8px; }
+.pick output { margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
+.pick option { background: var(--panel); color: var(--ink); }
+.hue output { margin-left: auto; }
+input[type=color] { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; box-shadow: 0 0 0 1px rgba(255,255,255,.22); overflow: hidden; }
+input[type=color]::-webkit-color-swatch-wrapper { padding: 0; } input[type=color]::-webkit-color-swatch { border: 0; } input[type=color]::-moz-color-swatch { border: 0; }
+.two { padding-right: 5px; } .two > div { display: flex; }
+.two button { height: calc(var(--tall) - 10px); padding: 0 10px; border-radius: 6px; color: var(--soft); }
+.two [aria-pressed=true] { background: var(--up); color: var(--ink); }
+.sets { display: grid; grid-template-columns: repeat(7, 1fr); padding: 0 6px 6px; border-top: 0 !important; }
+.set { height: 36px; display: grid; place-items: center; border-radius: 8px; }
+.set[aria-pressed=true] { background: var(--up); }
+.dot { width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 34% 28%, #fff 0, var(--c) 46%, color-mix(in srgb, var(--c), #000 38%) 100%); box-shadow: 0 0 0 1px rgba(255,255,255,.16); }
+.dot.flat { background: var(--c); }
+.act { width: 100%; min-height: var(--tall); font-weight: 500; }
+.where { display: flex; gap: 8px; align-items: center; padding: 8px; }
+.where > div { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.where .line { border-radius: 6px; background: #373738; }
+#pad { flex: none; width: 112px; height: 112px; border-radius: 8px; touch-action: none; cursor: crosshair; background: #373738; }
+#pad .ring { stroke: rgba(255,255,255,.13); stroke-width: 1; } #pad .other { fill: rgba(255,255,255,.34); stroke: none; }
+#pad .me { fill: #fff; stroke: #202021; stroke-width: 3; } #pad .me.block { fill: #202021; stroke: #fff; stroke-width: 2; }
+#pad text { font: 10px -apple-system, system-ui, sans-serif; fill: var(--faint); stroke: none; text-anchor: middle; }
+.hint { margin: 0; padding: 9px 10px; color: var(--soft); line-height: 1.4; text-wrap: pretty; }
+@media (pointer: coarse) { #gear, #sheet { --tall: 44px; font-size: 14px; } .round { width: 44px; height: 44px; } .set { height: 44px; } .dot { width: 26px; height: 26px; } .folder { height: 44px; } input[type=color] { width: 28px; height: 28px; } }
+@media (max-width: 640px) {
+  #gear { top: auto; bottom: calc(16px + env(safe-area-inset-bottom)); width: 52px; height: 52px; }
+  #sheet { top: auto; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; height: min(420px, 50dvh); translate: 0 calc(100% + 60px); }
+  #grip { display: block; flex: none; padding: 8px 0 2px; touch-action: none; cursor: grab; }
+  #grip::before { content: ""; display: block; width: 36px; height: 4px; border-radius: 2px; margin: auto; background: rgba(255,255,255,.24); }
+  #top { padding-top: 0; }
+  #all { display: flex; flex-direction: column; } #all > * { flex: none; } #copy, .paste { order: 1; margin: 12px 0 0; }
+}
+@media (prefers-reduced-motion: reduce) { #sheet, #gear, #live { transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="stage" tabindex="0" role="application" aria-label="3D view. Drag to turn, pinch or scroll to zoom, tap to choose what stays sharp. With Tap to pick turned on in the Material settings, a tap picks a surface instead. Arrow keys turn, plus and minus zoom."><canvas id="live"></canvas></div>
+<p id="note" role="status">Loading</p>
+<button id="gear" aria-label="Settings" aria-controls="sheet" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button>
+<section id="sheet" aria-label="Settings">
+  <div id="grip" aria-hidden="true"></div>
+  <div id="top">
+    <h2 id="name">Settings</h2>
+    <button class="round" id="undo" aria-label="Reset everything" title="Reset everything"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v5h5"/><path d="M4.6 10a8 8 0 1 1-.4 4"/></svg></button>
+    <button class="round" id="shut" aria-label="Close settings" title="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div id="all">
+    <button id="copy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4.5" width="14" height="16" rx="3"/><path d="M9 4.5V4a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4v.5M9 11h6M9 15h4"/></svg><span role="status">Copy settings</span></button>
+    <div id="scene"></div>
+    <button class="folder" aria-controls="lens" aria-expanded="true">Lens<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    <div class="page" id="lens" role="group" aria-label="Lens"></div>
+    <button class="folder" aria-controls="camera" aria-expanded="true">Camera<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    <div class="page" id="camera" role="group" aria-label="Camera"></div>
+    <button class="folder" aria-controls="material" aria-expanded="true">Material<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    <div class="page" id="material" role="group" aria-label="Material"></div>
+    <button class="folder" aria-controls="light" aria-expanded="true">Light<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    <div class="page" id="light" role="group" aria-label="Light"></div>
+  </div>
+</section>
+<script id="s-studio" type="x-shader">// The studio, the same formulas as studio.blood.
+#define MOST 8
+uniform vec4 uLampC[MOST], uLampU[MOST], uLampW[MOST];   // facing + distance, across + half width, up + half height
+uniform vec4 uLampP[MOST];                               // colour times brightness, edge softness
+uniform int uLamps;
+uniform vec3 uAbove, uSide, uGround, uLook;              // room light from above, the sides and the floor
+uniform float uHalf, uGridStep;
+uniform sampler2D uFloor;                                // shade on the floor
+float floorAt(vec2 p, float lod) {
+  vec2 q = p / uHalf * 0.5 + 0.5; vec2 e = min(q, 1.0 - q);
+  return mix(1.0, textureLod(uFloor, q, lod).r, smoothstep(0.0, 0.06, min(e.x, e.y)));
+}
+// The same through a cubic filter, for the floor seen directly: no trace of the grid, however close.
+float floorSmooth(vec2 p) {
+  vec2 n = vec2(textureSize(uFloor, 0)), q = p / uHalf * 0.5 + 0.5, e = min(q, 1.0 - q), g = q * (n - 1.0), i = floor(g), f = g - i;
+  vec2 a = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, d = f * f * f / 6.0, b = (3.0 * f * f * f - 6.0 * f * f + 4.0) / 6.0, c = 1.0 - a - b - d;
+  vec2 lo = a + b, hi = c + d, u = (i + b / lo - 0.5) / n, w = (i + 1.5 + d / hi) / n;
+  float s = (textureLod(uFloor, u, 0.0).r * lo.x + textureLod(uFloor, vec2(w.x, u.y), 0.0).r * hi.x) * lo.y + (textureLod(uFloor, vec2(u.x, w.y), 0.0).r * lo.x + textureLod(uFloor, w, 0.0).r * hi.x) * hi.y;
+  return mix(1.0, s, smoothstep(0.0, 0.06, min(e.x, e.y)));
+}
+uniform bool uAfloat;                                    // no floor: lights may shine from below too
+uniform vec3 uPaper, uSheet, uHaze;                      // backdrop brightness down the picture, its tint, haze
+uniform float uPower, uToe;
+uniform float uWall[48]; uniform bool uHasWall;          // a fitted backdrop: 36 terms, then a ramp per colour
+float develop(float x, float toe) {
+  x = max(x, 0.0); float c = 1.0 - exp(-(toe > 0.0 ? x * x / (x + toe) : x));
+  return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 0.41666667) - 0.055;
+}
+float expose(float g, float tint) {                      // display brightness back to light, exposed, and out again
+  return develop(-log(max(1.0 - (g <= 0.04045 ? g / 12.92 : pow((g + 0.055) / 1.055, 2.4)), 1e-4)) * uPower * tint, 0.0);
+}
+float ramp(int o, float g) { return clamp(uWall[o] + g * (uWall[o + 1] + g * (uWall[o + 2] + g * uWall[o + 3])), 0.0, 1.0); }
+vec3 shaded(vec3 c, float shade) {
+  c = min(c * pow(max(shade, 0.0), 0.4545), max(c, 0.97));   // light bounced onto white paper never burns out
+  return vec3(expose(c.r, uSheet.r), expose(c.g, uSheet.g), expose(c.b, uSheet.b));
+}
+// A paper sweep that stays put as you walk round: a pool of light on the floor, fading into the wall behind.
+uniform vec4 uSweep; uniform vec3 uSweepAt;              // brightness near, far and up the wall, blue; where the fade starts and ends, how deep shadows go
+vec3 sweep(vec3 eye, vec3 d, float shade) {
+  float far = 1.0; vec2 q = eye.xz;
+  if (d.y < -1e-4) { q -= d.xz / d.y * eye.y; far = smoothstep(uSweepAt.x, uSweepAt.y, length(q)); far *= smoothstep(-0.05, 0.1, dot(q, -normalize(vec2(eye.x, eye.z) + 1e-4)) / length(q)); }
+  float g = mix(uSweep.x, mix(uSweep.y, uSweep.z, smoothstep(0.0, 0.5, d.y)), far);
+  g *= 1.0 - 0.10 * smoothstep(5.0, 20.0, length(q)) * (1.0 - far); shade = pow(max(shade, 0.0), uSweepAt.z);
+  return shaded(g * vec3(1.0, 1.0, mix(1.0, uSweep.w, mix(0.6, 1.0, far))), shade);
+}
+vec3 backdrop(vec2 q, float shade) {
+  float v = q.y; vec3 c = vec3(v < 0.5 ? mix(uPaper.x, uPaper.y, smoothstep(0.0, 0.5, v)) : mix(uPaper.y, uPaper.z, smoothstep(0.5, 1.0, v)));
+  if (uHasWall) {
+    vec2 z = clamp(q, 0.0, 1.0) * 2.0 - 1.0; float a[8], b[8]; a[0] = b[0] = 1.0; a[1] = z.x; b[1] = z.y;
+    for (int i = 2; i < 8; i++) { a[i] = 2.0 * z.x * a[i - 1] - a[i - 2]; b[i] = 2.0 * z.y * b[i - 1] - b[i - 2]; }
+    float g = 0.0; int k = 0;
+    for (int i = 0; i < 8; i++) for (int j = 0; j < 8 - i; j++) g += uWall[k++] * a[i] * b[j];
+    c = vec3(ramp(36, g), ramp(40, g), ramp(44, g));
+  }
+  return shaded(c, shade);
+}
+float hazeAt(float v) { return clamp((v - uHaze.x) * uHaze.y, 0.0, uHaze.z); }
+</script>
+<script id="s-solids" type="x-shader">// The engine's solids, the same formulas as scene.blood, carrying the slope along with the distance:
+// every value is (slope x, slope y, slope z, distance), so one evaluation gives an exact normal.
+#define D vec4
+D Cst(float a) { return vec4(0.0, 0.0, 0.0, a); }
+D dLen(D a, D b) { float l = sqrt(a.w * a.w + b.w * b.w); return l > 1e-7 ? vec4((a.xyz * a.w + b.xyz * b.w) / l, l) : vec4(0.0); }
+D dMax(D a, D b) { return a.w > b.w ? a : b; }
+D dMin(D a, D b) { return a.w < b.w ? a : b; }
+D dAbs(D a) { return a.w < 0.0 ? -a : a; }
+// A dead sharp edge needs no rounding sum, and exactly on a face that sum would lose its slope.
+D meet(D a, D b, float r) { if (r < 1e-6) return dMax(a, b); return dMin(dMax(a, b), Cst(-r)) + dLen(dMax(a + Cst(r), Cst(0.0)), dMax(b + Cst(r), Cst(0.0))); }
+D join(D a, D b, float k) {
+  D h = dMax(Cst(k) - dAbs(a - b), Cst(0.0)) / k, m = dMin(a, b);
+  return vec4(m.xyz - h.xyz * h.w * h.w * k * 0.5, m.w - h.w * h.w * h.w * k / 6.0);
+}
+D box2(D x, D y, float hx, float hy, float r) {
+  D u = dAbs(x) - Cst(hx - r), w = dAbs(y) - Cst(hy - r), z = Cst(0.0);
+  if (max(u.w, w.w) < 1e-6) return dMax(u, w) - Cst(r);
+  return dLen(dMax(u, z), dMax(w, z)) - Cst(r);
+}
+D X(vec3 q) { return vec4(1, 0, 0, q.x); }
+D Y(vec3 q) { return vec4(0, 1, 0, q.y); }
+D Z(vec3 q) { return vec4(0, 0, 1, q.z); }
+D world(mat3 m, D d) { return vec4(m * d.xyz, d.w); }
+D rod(vec3 p, mat3 m, vec3 t, vec4 s, float e) { vec3 q = (p - t) * m; return world(m, meet(dLen(X(q), Z(q)) - Cst(s.x), dAbs(Y(q)) - Cst(s.y), e)); }
+D cone(vec3 p, mat3 m, vec3 t, vec4 s, float e) {
+  vec3 q = (p - t) * m; float g = (s.z - s.x) / (2.0 * s.y);
+  return world(m, meet((dLen(X(q), Z(q)) - Cst((s.x + s.z) * 0.5) - Y(q) * g) / sqrt(1.0 + g * g), dAbs(Y(q)) - Cst(s.y), e));
+}
+D gear(vec3 p, mat3 m, vec3 t, vec4 s, float e) {      // a rod with s.z ridges, s.w deep
+  vec3 q = (p - t) * m; float a = s.z * atan(q.x, q.z), r2 = max(dot(q.xz, q.xz), 1e-6), g = s.z * s.w * 0.5 / s.x;
+  D wave = vec4(vec3(q.z, 0.0, -q.x) * (sin(a) * s.z * s.w * 0.5 / r2), s.w * (0.5 - 0.5 * cos(a)));
+  return world(m, meet((dLen(X(q), Z(q)) - Cst(s.x) + wave) / sqrt(1.0 + g * g), dAbs(Y(q)) - Cst(s.y), e));
+}
+D slab(vec3 p, mat3 m, vec3 t, vec4 s, float e) { vec3 q = (p - t) * m; return world(m, meet(box2(X(q), Z(q), s.x, s.z, s.w), dAbs(Y(q)) - Cst(s.y), e)); }
+D ball(vec3 p, mat3 m, vec3 t, vec4 s, float e) { vec3 q = p - t; float l = max(length(q), 1e-6); return vec4(q / l, l - s.x); }
+D ring(vec3 p, mat3 m, vec3 t, vec4 s, float e) { vec3 q = (p - t) * m; return world(m, dLen(dLen(X(q), Z(q)) - Cst(s.x), Y(q)) - Cst(s.y)); }
+D wire(vec3 p, mat3 m, vec3 t, vec4 s, float e) { vec3 q = (p - t) * m; return world(m, dLen(dLen(X(q), Z(q)), dMax(dAbs(Y(q)) - Cst(s.y), Cst(0.0))) - Cst(s.x)); }
+D tile(vec3 p, mat3 m, vec3 t, vec4 s, float e) {      // a box whose corners ease into its sides
+  vec3 q = (p - t) * m; D u = dAbs(X(q)) - Cst(s.x - s.w), w = dAbs(Z(q)) - Cst(s.z - s.w), z = Cst(0.0), a = dMax(u, z), b = dMax(w, z);
+  float l = pow(a.w * a.w * a.w + b.w * b.w * b.w, 1.0 / 3.0);
+  D c = l > 1e-6 ? vec4((a.xyz * a.w * a.w + b.xyz * b.w * b.w) / (l * l), l) : vec4(0.0);
+  return world(m, meet(c + dMin(dMax(u, w), z) - Cst(s.w), dAbs(Y(q)) - Cst(s.y), e));
+}
+vec3 slope(D d) { float l = length(d.xyz); return l > 1e-6 ? d.xyz / l : vec3(0.0); }
+float dial(vec3 p, mat3 m, vec3 t, vec4 s);
+</script>
+<script id="s-marks" type="x-shader">// Printed scales, as a distance to the ink, so their edges can be smoothed to exactly one pixel.
+float flat2(vec2 p, vec2 h) { vec2 u = abs(p) - h; return length(max(u, 0.0)) + min(max(u.x, u.y), 0.0); }
+float dial(vec3 p, mat3 m, vec3 t, vec4 s) {       // s: radius, ticks per turn, ticks per number, size
+  vec3 q = (p - t) * m;
+  if (q.y < -0.02 || q.y > s.w * 4.6) return 1.0;
+  float a = atan(q.x, q.z), per = 6.2831853 / s.y, i = floor(a / per + 0.5), u = (a - i * per) * s.x;
+  if (s.z < 1.0) return flat2(vec2(u, q.y - s.w * 0.9), s.w * vec2(0.075, 0.9));
+  float whole = i - floor(i / s.z) * s.z; bool major = whole == 0.0;
+  float tall = major ? s.w * 1.75 : s.w, d = flat2(vec2(u, q.y - tall * 0.5), vec2(s.w * (major ? 0.075 : 0.055), tall * 0.5));
+  if (whole == floor(s.z * 0.5)) d = min(d, length(vec2(u, q.y - s.w * 1.45)) - s.w * 0.10);
+  float count = s.y / s.z, j = floor(a / (per * s.z) + 0.5), v = j - floor(j / count) * count;
+  int k = int(mod(v, 10.0)) * 9;
+  vec2 g = vec2((a - j * per * s.z) * s.x / s.w + 0.3, (q.y - s.w * 2.3) / s.w);
+  if (g.x > -0.3 && g.x < 0.9 && g.y > -0.3 && g.y < 1.6) {
+    float best = 9.0;
+    for (int n = 0; n < 9; n++) {
+      vec4 l = STROKES[k + n]; vec2 b = l.zw - l.xy; float z = dot(b, b); if (z == 0.0) continue;
+      vec2 r = vec2(g.x, g.y / 1.3) - l.xy; r -= b * clamp(dot(r, b) / z, 0.0, 1.0);
+      best = min(best, length(r * vec2(1.0, 1.3)));
+    }
+    d = min(d, (best - 0.06) * s.w);
+  }
+  return d;
+}
+</script>
+<script id="s-caliper" type="x-shader">// The brake caliper, the same formulas as caliper.blood, carrying slopes the way solids.glsl does.
+uniform highp sampler2D uSheet0, uSheet1;   // side profile and front relief
+D dMul(D a, D b) { return vec4(a.xyz * b.w + b.xyz * a.w, a.w * b.w); }
+D dSmooth(float lo, float hi, D x) {
+  float k = 1.0 / (hi - lo), t = clamp((x.w - lo) * k, 0.0, 1.0);
+  return vec4(x.xyz * k * 6.0 * t * (1.0 - t) * step(1e-6, t) * step(t, 0.999999), t * t * (3.0 - 2.0 * t));
+}
+D meet(D a, D b, D r) {
+  D u = dMax(a + r, Cst(0.0)), w = dMax(b + r, Cst(0.0));
+  return dMin(dMax(a, b), -r) + dLen(u, w);
+}
+D box2(D x, D y, D hx, D hy, float r) {
+  D u = dAbs(x) - hx + Cst(r), w = dAbs(y) - hy + Cst(r), z = Cst(0.0);
+  return dLen(dMax(u, z), dMax(w, z)) + dMin(dMax(u, w), z) - Cst(r);
+}
+D bump(D x, D y, float cx, float cy, float rx, float ry) {
+  D u = (x - Cst(cx)) / rx, w = (y - Cst(cy)) / ry;
+  float e = exp(-(u.w * u.w + w.w * w.w));
+  return vec4(-2.0 * e * (u.xyz * u.w + w.xyz * w.w), e);
+}
+vec4 wgt(float t) { float s = 1.0 - t; return vec4(s * s * s, 3.0 * t * t * t - 6.0 * t * t + 4.0, 3.0 * (t + t * t - t * t * t) + 1.0, t * t * t) / 6.0; }
+vec4 dwgt(float t) { float s = 1.0 - t; return vec4(-s * s, 3.0 * t * t - 4.0 * t, 1.0 + 2.0 * t - 3.0 * t * t, t * t) * 0.5; }
+// A smooth sheet through a grid of control values; `per` is grid steps per unit.
+D sheet(highp sampler2D tex, vec2 p, vec2 org, float per, vec2 top) {
+  vec2 f = clamp((p - org) * per, vec2(1.0), top);
+  ivec2 i = ivec2(f); vec2 t = f - vec2(i);
+  vec4 wx = wgt(t.x), wy = wgt(t.y), dx = dwgt(t.x), dy = dwgt(t.y);
+  vec3 s = vec3(0.0);
+  for (int k = 0; k < 4; k++) {
+    vec4 r = vec4(texelFetch(tex, i + ivec2(-1, k - 1), 0).r, texelFetch(tex, i + ivec2(0, k - 1), 0).r, texelFetch(tex, i + ivec2(1, k - 1), 0).r, texelFetch(tex, i + ivec2(2, k - 1), 0).r);
+    float a = dot(r, wx);
+    s += vec3(dot(r, dx) * wy[k], a * dy[k], a * wy[k]);
+  }
+  return vec4(s.xy * per, 0.0, s.z);
+}
+D window_(D X, D Y, D Z, float cx, float s, float lip, float sweep) {
+  D u = (X - Cst(cx)) * s;
+  D deep = dMin(dMax(Cst(1.62) - Y, Cst(-0.4)), Cst(0.75));
+  D hi = (u - Cst(0.52) + deep * 0.22) * 0.976;
+  D lo = (-u - Cst(0.50) + deep * 0.05) * 0.998;
+  D back = (-Z - Cst(0.94) + deep * 0.46) * 0.908;
+  D front = Z - Cst(lip) - sweep * dSmooth(-0.6, 0.15, u);
+  return meet(meet(meet(hi, back, 0.03), lo, 0.03), front, 0.05);
+}
+D rod(D x, D y, D z, vec3 a, vec3 ax, float h, float r, float e) {
+  D qx = x - Cst(a.x), qy = y - Cst(a.y), qz = z - Cst(a.z);
+  D t = qx * ax.x + qy * ax.y + qz * ax.z;
+  D ox = qx - t * ax.x, oy = qy - t * ax.y, oz = qz - t * ax.z;
+  D d = dLen(dLen(ox, oy), oz);
+  return meet(d - Cst(r), dAbs(t - Cst(h * 0.5)) - Cst(h * 0.5), e);
+}
+void plateST(D X, D Y, out D s, out D t) {
+  D dx = X + Cst(0.15), dy = Y + Cst(10.07);
+  float q = dx.w * dx.w + dy.w * dy.w;
+  s = vec4((dx.xyz * dy.w - dy.xyz * dx.w) / q, atan(dx.w, dy.w)) * 10.5;
+  t = dLen(dx, dy) - Cst(10.5);
+}
+const vec3 NIP = vec3(0.888, 0.460, 0.0), NIPAT = vec3(3.67, -0.155, 0.74), NUT = vec3(-0.9995, -0.0316, 0.0), NUTAT = vec3(-3.52, -0.227, 0.76);
+
+vec3 bodyNormal(vec3 p) {
+  D X = vec4(1, 0, 0, p.x), Y = vec4(0, 1, 0, p.y), Z = vec4(0, 0, 1, p.z), aZ = dAbs(Z);
+  D d2 = sheet(uSheet0, p.xy, vec2(-4.5, -2.5), 20.0, vec2(177.0, 97.0));
+  d2 -= 0.10 * dMul(bump(X, Y, 3.25, 1.05, 0.50, 0.45), dSmooth(0.0, 0.45, Z));
+  D end = dMul(dSmooth(1.9, 3.3, dAbs(X - Cst(0.1))), dSmooth(-1.3, 0.2, Y));
+  D v = (Z - Cst(0.32)) / 0.32; float ev = exp(-v.w * v.w);
+  d2 += dMul(Cst(0.035) + 0.035 * end, vec4(-2.0 * ev * v.w * v.xyz, ev));
+  D f = Z - sheet(uSheet1, p.xy, vec2(-4.1, -2.1), 5.0, vec2(40.999, 20.999));
+  D k = -Z - Cst(1.14) - 0.12 * bump(X, Y, 1.45, 0.05, 1.0, 0.8) - 0.12 * bump(X, Y, -1.35, 0.05, 1.0, 0.8);
+  D roll = Cst(0.10) - 0.005 * dSmooth(-0.6, 0.7, Y);
+  D d = meet(meet(d2, f, roll), k, 0.26);
+  D bay = meet(meet(Y - Cst(1.12), aZ - Cst(0.62), 0.06), dAbs(X - Cst(0.18)) - Cst(2.32), 0.10);
+  d = meet(d, -bay, 0.04);
+  D rx = X - Cst(0.1), rim = Cst(1.02) - 0.125 * dMul(rx, rx);
+  d = meet(d, -meet(Y - rim, aZ - Cst(0.20), 0.05), 0.04);
+  d = meet(d, -window_(X, Y, Z, 1.70, 1.0, 0.24, 0.17), 0.028);
+  d = meet(d, -window_(X, Y, Z, -1.33, -1.0, 0.40, -0.04), 0.028);
+  if (p.x < -2.4) {
+    D qx = X + Cst(3.37), qy = Y - Cst(0.60);
+    D o = qx * -0.940 + qy * 0.341, al = qx * 0.341 + qy * 0.940;
+    d = meet(d, o - 0.9 * dMax(Z + Cst(0.12), Cst(0.0)), 0.022);
+    if (p.y > 0.0) d = meet(d, -meet(box2(al - Cst(0.10), Z + Cst(0.64), Cst(0.055), Cst(0.33), 0.02), -d - Cst(0.022), 0.008), 0.012);
+  }
+  if (p.z > 0.4) {
+    vec3 A = vec3(1.85, 1.02, 0.0), B = vec3(-1.54, 1.10, 0.0), C = p.x > 0.15 ? A : B;
+    D rc = dLen(X - Cst(C.x), Y - Cst(C.y));
+    d = join(d, meet(rc - Cst(0.232), dAbs(Z - Cst(0.5825)) - Cst(0.5825), 0.025), 0.05);
+    d = meet(d, -meet(rc - Cst(0.165), Cst(1.11) - Z, 0.01), 0.012);
+    D s, t; plateST(X, Y, s, t);
+    D half_ = Cst(0.59) - 0.016 * dMul(s, s);
+    D edge = (box2(s - Cst(0.26), t, Cst(2.63), half_, 0.14) + (Z - Cst(1.15)) * 0.45) * 0.912;
+    D slope = (Z - Cst(1.185) + 0.85 * (t - half_ + Cst(0.085))) * 0.762;
+    d = join(d, meet(meet(edge, slope, 0.03), Z - Cst(1.185), 0.035), 0.06);
+  }
+  if (abs(p.x) > 2.6) {
+    d = join(d, rod(X, Y, aZ, NIPAT - NIP * 0.16, NIP, 0.22, 0.128, 0.02), 0.04);
+    d = join(d, rod(X, Y, aZ, NUTAT - NUT * 0.3, NUT, 0.40, 0.140, 0.02), 0.03);
+  }
+  return normalize(d.xyz);
+}
+
+// Lettering as a distance, so its edge can be smoothed to exactly one pixel.
+float bx(vec2 p, vec2 h, float r) { vec2 u = abs(p) - h + r; return length(max(u, 0.0)) + min(max(u.x, u.y), 0.0) - r; }
+float rg(vec2 p, vec2 h, float r, float w) { return max(bx(p, h, r), -bx(p, h - w, max(r - w, 0.02))); }
+float lettering(vec2 q) {
+  vec2 a = q - vec2(-0.15, -10.07);
+  float t = length(a) - 10.5, s = atan(a.x, a.y) * 10.5 - 0.16 - t * 0.24;
+  const float hx = 0.372, hy = 0.25, w = 0.165, cell = 0.86;
+  float i = clamp(floor((s + 2.5 * cell) / cell), 0.0, 4.0);
+  vec2 p = vec2(s - (i - 2.0) * cell, t);
+  float spine = bx(p + vec2(hx - w * 0.5, 0.0), vec2(w * 0.5, hy), 0.02);
+  if (i == 0.0) return min(min(rg(p - vec2(-0.02, 0.095), vec2(hx - 0.02, hy - 0.095), 0.08, w * 0.68), rg(p + vec2(0.0, 0.065), vec2(hx, hy - 0.065), 0.09, w * 0.68)), spine);
+  if (i == 1.0) return min(spine, bx(p + vec2(0.0, hy - w * 0.5), vec2(hx, w * 0.5), 0.02));
+  if (i == 4.0) return min(spine, rg(p, vec2(hx, hy), 0.17, w));
+  return rg(p, vec2(hx, hy), 0.10, w);
+}
+</script>
+<script id="s-car" type="x-shader">// Paint on the racing car, the same formulas as car.blood: distances to the edge of the bare carbon (x)
+// and of the accent colour (y), negative inside, so every line is smoothed to exactly one pixel.
+uniform highp sampler2D uSheet0;             // curves in the first twelve rows, lettering below
+float cBox(vec2 p, vec2 h, float r) { vec2 u = abs(p) - h + r; return length(max(u, 0.0)) + min(max(u.x, u.y), 0.0) - r; }
+float cMeet(float a, float b, float r) { return min(max(a, b), -r) + length(max(vec2(a, b) + r, 0.0)); }
+float cJoin(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * h * k / 6.0; }
+float word(int row, float u, float v) {
+  vec2 q = clamp(vec2((u + 0.2) * 60.0, (v + 0.14) * 50.0), vec2(0.0), vec2(382.99, 62.99)); ivec2 i = ivec2(q); vec2 f = q - vec2(i); i.y += row;
+  return mix(mix(texelFetch(uSheet0, i, 0).r, texelFetch(uSheet0, i + ivec2(1, 0), 0).r, f.x), mix(texelFetch(uSheet0, i + ivec2(0, 1), 0).r, texelFetch(uSheet0, i + ivec2(1, 1), 0).r, f.x), f.y);
+}
+float rings(float u, float v, float r, float gap, float w) { u = abs(u); return min(min(abs(length(vec2(u - gap * 0.5, v)) - r), abs(length(vec2(u + gap * 0.5, v)) - r)), abs(length(vec2(u - gap * 1.5, v)) - r)) - w; }
+vec3 tyreAt; float tyreHalf = 0.0;          // where on a tyre this pixel lies, for the look of its rubber
+float tyreMark(vec3 p, float hw) {
+  tyreAt = p; tyreHalf = hw;
+  float r = length(p.xy); if (abs(p.z) < hw - 0.05 || r > 0.675) return 1.0;
+  float x = p.z > 0.0 ? p.x : -p.x, a = atan(abs(x), p.y), d = cBox(vec2((a - 1.36) * 0.60, r - 0.602), vec2(0.40, 0.0215), 0.0);
+  float t = atan(x, p.y) * 0.60 / 0.088, b = atan(-x, -p.y) * 0.60 / 0.162;
+  if (abs(t) < 2.6) d = min(d, word(12, t + 2.15, (r - 0.556) / 0.088) * 0.088);
+  if (abs(b) < 2.7) d = min(d, word(76, b + 2.30, (r - 0.546) / 0.104) * 0.115);
+  return d;
+}
+float wingMiddle(float x, float z) {
+  bool up = x > 4.71; float g = smoothstep(0.2, 1.15, z), c = clamp(up ? (x - 4.70) / 0.50 : (x - 4.20) / 0.52, 0.0, 1.0);
+  return (up ? mix(1.845 + 0.050 * g, 1.905, c) : mix(1.705 + 0.115 * g, 1.790 + 0.060 * g, c)) - (up ? 0.12 : 0.42 - 0.16 * g) * c * (1.0 - c);
+}
+float ringDots(float z, float y) { float a = floor(atan(z / 0.066, y / 0.090) * 3.501409 + 0.5) / 3.501409; return length(vec2(z - 0.066 * sin(a), y - 0.090 * cos(a))) - 0.0098; }
+vec2 carPaint(int id, vec3 p, float hw) {
+  float z = abs(p.z), dark = 1.0, red = 1.0;
+  if (id == 0 && p.y < 2.13) {
+    dark = 1.14 - p.x;
+    red = max(max(1.14 - p.x, cMeet((p.y - 1.50 + (p.x - 1.14) * 0.285) * 0.96, p.x - 2.865, 0.24)), 0.38 - p.y);
+    if (p.x < -4.0) red = max(rings(p.z, p.x * 0.839 + p.y * 0.3333 + 3.941, 0.0445, 0.0623, 0.0047), 0.6 - p.y);
+    if (p.x > 1.14) red = min(red, rings(p.x - 1.478, p.y - 1.746, 0.0635, 0.0885, 0.0082));
+    if (p.y > 1.2) dark = min(dark, cBox(vec2(p.x + 2.06, p.z), vec2(0.10, 0.062), 0.03));
+    // Shut lines between the panels.
+    dark = min(dark, min(abs(p.x + 2.49), abs(p.x + 3.14)) - 0.0022);
+    if (p.x > -1.0 && p.y < 1.35) dark = min(dark, max(abs(p.x + 0.13) - 0.0022, 0.86 - z));
+    if (p.x > -1.2 && p.x < 1.1) {
+      // The panel round the cockpit, the blocks the halo lands on, and the lid of each side pod.
+      float inner = max(max(z - 0.52, 0.973 * (z - 0.52) - 0.23 * (p.x + 0.28)), max(p.x - 1.02, -1.02 - p.x));
+      dark = min(dark, max(abs(inner) - 0.0022, max(p.y - 1.42 - 0.08 * smoothstep(-0.1, 0.4, p.x), 1.25 - p.y)));
+      dark = min(dark, max(abs(cMeet(1.387 - p.y, p.x - 0.44, 0.03)) - 0.0022, max(0.52 - z, -0.05 - p.x)));
+      float w = p.x + 1.17; dark = min(dark, max(abs(z - 0.54 - 0.30 * w + 0.04 * w * w) * 0.96 - 0.0022, max(p.y - 1.36, 1.10 - p.y)));
+    }
+  } else if (id == 2) red = p.x + 5.3025 - 0.21 * z * z;
+  else if (id == 4) red = max(rings(p.z, (p.y * 0.967 + p.x * 0.253 - 2.925) / 0.62, 0.200, 0.255, 0.022), wingMiddle(p.x, z) - p.y);
+  else if (id == 5) red = max(5.281 - p.x, max(abs(fract(p.y / 0.024) - 0.5) * 0.024 - 0.0085, abs(p.y - 1.755) - 0.144));
+  else if (id == 6) red = max(ringDots(p.z, p.y - 0.774), 5.19 - p.x);
+  else if (id == 7) dark = length(vec2((p.y - 1.00) * 0.99228 - (p.x - 3.70) * 0.12403, p.z)) - 0.0868;
+  else if (id == 20 || id == 21) red = tyreMark(p, hw);
+  else if (id == 22 || id == 23) { float r = length(p.xy); red = max(max(0.055 - r, r - 0.094), hw - 0.125 - p.z); }
+  return vec2(dark, red);
+}
+</script>
+<script id="part-vert" type="x-shader">#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in uint aPart;
+layout(location = 2) in vec4 aB0; layout(location = 3) in vec4 aB1; layout(location = 4) in vec4 aB2; layout(location = 5) in vec4 aB3;
+layout(location = 6) in vec4 aB4; layout(location = 7) in vec4 aB5; layout(location = 8) in vec4 aB6;
+layout(location = 9) in vec4 aR0; layout(location = 10) in vec4 aR1; layout(location = 11) in vec4 aR2; layout(location = 12) in vec4 aR3;
+layout(location = 13) in vec3 aFill;
+layout(location = 14) in vec3 aTint;
+layout(location = 15) in vec3 aNorm;
+uniform mat3 uCam; uniform vec3 uEye, uLow; uniform vec4 uView; uniform vec3 uSpan; uniform float uAside;   // span, bounce scale, depth range
+uniform int uFinish[32];
+// Read inside the covered part of a pixel: thin triangles would otherwise overshoot at their edges.
+centroid out vec4 vP, vB0, vB1, vB2, vB3, vB4, vB5, vR0, vR1, vR2, vR3, vB6;   // xyz + depth; last block term + tint
+centroid out vec3 vFill, vNorm;
+flat out ivec2 vId;
+invariant gl_Position;
+void main() {
+  vec3 p = uLow + aPos * uSpan.x, c = (p - uEye) * uCam; float q = -c.z;
+  gl_Position = vec4(c.xy * uView.xy + vec2(-uAside, uView.w) * q, (q - uView.z) / uSpan.z * q, q);
+  vP = vec4(p, (q - uView.z) / uSpan.z * 0.5 + 0.5);
+  vB0 = aB0 * 4.0; vB1 = aB1 * 4.0; vB2 = aB2 * 4.0; vB3 = aB3 * 4.0; vB4 = aB4 * 4.0; vB5 = aB5 * 4.0;
+  vR0 = aR0 * uSpan.y; vR1 = aR1 * uSpan.y; vR2 = aR2 * uSpan.y; vR3 = aR3 * uSpan.y;
+  vB6 = vec4(aB6.x * 4.0, aTint * 4.0); vFill = aFill * 6.0; vNorm = aNorm * 2.0 - 1.0;
+  vId = ivec2(int(aPart), uFinish[int(aPart)]);
+}
+</script>
+<script id="part-frag" type="x-shader">#version 300 es
+precision highp float;
+precision highp int;
+centroid in vec4 vP, vB0, vB1, vB2, vB3, vB4, vB5, vR0, vR1, vR2, vR3, vB6;
+centroid in vec3 vFill, vNorm;
+flat in ivec2 vId;
+layout(location = 0) out vec4 color;
+layout(location = 1) out vec4 depth;   // read only by the lens blur
+uniform vec3 uEye;
+uniform vec4 uTop[10];                // clear coat, its roughness, soft-touch bloom, lens coating in nanometres
+uniform float uPebble[10], uWeave[10], uGlow[10]; uniform vec3 uEnv[9];   // moulded grain; light falling on a matte surface, by direction
+uniform vec4 uTint[10], uFeel[10];      // colour + metal; roughness, grain, grain fineness
+uniform float uSpread, uInkShine; uniform vec2 uSize;
+uniform vec4 uInk;                    // printed marks: colour and roughness
+uniform vec4 uView; uniform vec3 uFrame; uniform float uAside;   // height of the picture in pixels, scene units per pixel, scene height
+#include studio
+#include solids
+#include scene
+#include marks
+uniform ivec2 uMany;                  // glints followed per pixel: the surface itself, and the coat over it
+
+float lattice(ivec3 p) {
+  uint h = uint(p.x) * 374761393u + uint(p.y) * 668265263u + uint(p.z) * 1274126177u;
+  h = (h ^ (h >> 13)) * 1103515245u;
+  return float((h ^ (h >> 16)) & 0xffffu) / 65535.0 - 0.5;
+}
+vec3 peel(vec3 p, float fine) {
+  vec3 q = p * fine + 400.0; ivec3 i = ivec3(q); vec3 t = q - vec3(i); t = t * t * (3.0 - 2.0 * t);
+  vec3 r;
+  for (int k = 0; k < 3; k++) {
+    ivec3 o = i + ivec3(k * 911, 0, 0);
+    r[k] = mix(mix(mix(lattice(o), lattice(o + ivec3(1, 0, 0)), t.x), mix(lattice(o + ivec3(0, 1, 0)), lattice(o + ivec3(1, 1, 0)), t.x), t.y),
+               mix(mix(lattice(o + ivec3(0, 0, 1)), lattice(o + ivec3(1, 0, 1)), t.x), mix(lattice(o + ivec3(0, 1, 1)), lattice(o + ivec3(1, 1, 1)), t.x), t.y), t.z);
+  }
+  return r;
+}
+float fade(float x) { return 1.0 / (1.0 + exp(-clamp(x, -30.0, 30.0))); }
+// Light along direction d; `blur` widens every edge the way a satin surface does.
+vec3 radiance(vec3 p, vec3 d, float blur) {
+  vec3 sum;
+  if (uAfloat) sum = d.y <= 0.0 ? mix(uSide, uGround, -d.y) : mix(uSide, uAbove, d.y);
+  else if (d.y <= 0.0) {
+    sum = mix(uSide, uGround, smoothstep(0.0, 0.30, -d.y));
+    if (d.y < -0.001 && p.y > 0.0) { float t = -p.y / d.y; sum *= floorAt(p.xz + d.xz * t, log2(max(blur * t * 2.5 / uGridStep, 1.0))); }
+  } else sum = mix(uSide, uAbove, smoothstep(0.0, 0.8, d.y));
+  float low = uAfloat ? 1.0 : smoothstep(-0.5, 0.0, d.y);
+  if (low > 0.0) for (int k = 0; k < uLamps; k++) {
+    vec4 c = uLampC[k]; float z = dot(d, c.xyz);
+    if (z < 0.05) continue;
+    vec3 v = p - uLook - c.xyz * c.w; float t = -dot(v, c.xyz) / z; v += d * t;
+    float x = dot(v, uLampU[k].xyz), y = dot(v, uLampW[k].xyz), s = uLampP[k].w + blur * t, w = uLampU[k].w, h = uLampW[k].w;
+    sum += low * uLampP[k].rgb * (fade((w - x) / s) + fade((w + x) / s) - 1.0) * (fade((h - y) / s) + fade((h + y) / s) - 1.0);
+  }
+  return max(sum, uAfloat ? 0.0 : 0.03);
+}
+float lumps(vec3 p, int o, out vec3 g) {                // smooth random height and its slope
+  p += 400.0; ivec3 i = ivec3(p); vec3 u = p - vec3(i), t = u * u * (3.0 - 2.0 * u), s = 6.0 * u * (1.0 - u); i.x += o;
+  float a = lattice(i), b = lattice(i + ivec3(1, 0, 0)), c = lattice(i + ivec3(0, 1, 0)), d = lattice(i + ivec3(1, 1, 0));
+  float e = lattice(i + ivec3(0, 0, 1)), f = lattice(i + ivec3(1, 0, 1)), h = lattice(i + ivec3(0, 1, 1)), k = lattice(i + ivec3(1, 1, 1));
+  float lo = mix(mix(a, b, t.x), mix(c, d, t.x), t.y), hi = mix(mix(e, f, t.x), mix(h, k, t.x), t.y);
+  g = s * vec3(mix(mix(b - a, d - c, t.y), mix(f - e, k - h, t.y), t.z), mix(mix(c, d, t.x) - mix(a, b, t.x), mix(h, k, t.x) - mix(e, f, t.x), t.z), hi - lo);
+  return mix(lo, hi, t.z);
+}
+vec3 pebble(vec3 p, float f) {                          // islands with flat tops and quick sides
+  // The second layer is turned, so the islands never line up with the grid behind them.
+  const mat3 turn = mat3(0.36, -0.8, 0.48, 0.48, 0.6, 0.64, -0.8, 0.0, 0.6);
+  vec3 a, b; float h = lumps(p * f, 0, a) + lumps(turn * p * f * 1.27, 57, b), k = 1.0 / (1.0 + 20.0 * h * h);
+  return (a + b * turn * 1.27) * k * k * 1.25;
+}
+// Carbon cloth: each thread passes over two and under two, one step along every row, which draws the diagonal ribs.
+vec3 cloth(vec3 p, vec3 n, float fine) {
+  vec3 a = abs(n), u = a.x > a.y && a.x > a.z ? vec3(0, 0, 1) : vec3(1, 0, 0), w = a.y > a.x && a.y > a.z ? vec3(0, 0, 1) : vec3(0, 1, 0);
+  vec2 q = vec2(dot(p, u), dot(p, w)) * fine + 4000.0, i = floor(q), f = q - i - 0.5;
+  float over = mod(i.x + i.y, 4.0) < 1.5 ? 1.0 : 0.0;
+  return mix(u * (f.x * 0.9 + 0.10) + w * 0.13, w * (f.y * 0.9 - 0.10) - u * 0.13, over);
+}
+vec3 clear(float film, float c) {                       // what a clear face reflects head-on; a lens coating leaves only some colours
+  if (film < 1.0) return vec3(0.04);
+  vec3 w = cos(15.456636 * film * sqrt(1.0 - (1.0 - c * c) / 1.5129) / vec3(640.0, 540.0, 455.0));
+  return (0.020315 + 0.020310 * w) / (1.000103 + 0.020310 * w);
+}
+vec3 schlick(vec3 f, float c) { float m = clamp(1.0 - c, 0.0, 1.0), k = m * m; k *= k * m; return f + (1.0 - f) * k; }
+float falling(vec3 n) {                                 // open light on a matte patch facing n
+  vec3 q = n * n; float s = 0.0;
+  vec3 v = uEnv[0] * 0.282095 + 0.488603 * (uEnv[1] * n.y + uEnv[2] * n.z + uEnv[3] * n.x) + 1.092548 * (uEnv[4] * n.x * n.y + uEnv[5] * n.y * n.z + uEnv[7] * n.x * n.z) + uEnv[6] * 0.315392 * (3.0 * q.z - 1.0) + uEnv[8] * 0.546274 * (q.x - q.y);
+  return v.g;
+}
+/** Which reflections along d run into another surface (returned), and what light that surface sends instead. */
+float blocked(vec3 d, out vec3 back) {
+  vec3 q = d * d;
+  float x = d.x, y = d.y, z = d.z;
+  vec4 h0 = vec4(0.282095, 0.488603 * y, 0.488603 * z, 0.488603 * x);
+  vec4 h1 = vec4(1.092548 * x * y, 1.092548 * y * z, 0.315392 * (3.0 * q.z - 1.0), 1.092548 * x * z);
+  vec4 h2 = vec4(0.546274 * (q.x - q.y), 0.590044 * y * (3.0 * q.x - q.y), 2.890611 * x * y * z, 0.457046 * y * (5.0 * q.z - 1.0));
+  vec4 h3 = vec4(0.373177 * z * (5.0 * q.z - 3.0), 0.457046 * x * (5.0 * q.z - 1.0), 1.445306 * z * (q.x - q.y), 0.590044 * x * (q.x - 3.0 * q.y));
+  vec4 h4 = vec4(2.503343 * x * y * (q.x - q.y), 1.770131 * y * z * (3.0 * q.x - q.y), 0.946175 * x * y * (7.0 * q.z - 1.0), 0.669047 * y * z * (7.0 * q.z - 3.0));
+  vec4 h5 = vec4(0.105786 * (35.0 * q.z * q.z - 30.0 * q.z + 3.0), 0.669047 * x * z * (7.0 * q.z - 3.0), 0.473087 * (q.x - q.y) * (7.0 * q.z - 1.0), 1.770131 * x * z * (q.x - 3.0 * q.y));
+  float h6 = 0.625836 * (q.x * (q.x - 3.0 * q.y) - q.y * (3.0 * q.x - q.y));
+  float broad = dot(vB0, h0) + dot(vB1, h1) + dot(vB2, h2) + dot(vB3, h3);
+  // Smooth terms overshoot a little, so open metal reads as faintly blocked: take that back off.
+  float shut = (broad + dot(vB4, h4) + dot(vB5, h5) + vB6.x * h6 - 0.19) / 0.75;
+  shut = 0.5 * (shut + sqrt(shut * shut + 0.012)); shut = 1.0 - 0.5 * (1.0 - shut + sqrt((1.0 - shut) * (1.0 - shut) + 0.004));   // eased at both ends: a hard stop shows as ripples
+  // Smooth terms can also dip below zero beside something bright; ease into a share of the average instead.
+  float glow = dot(vR0, h0) + dot(vR1, h1) + dot(vR2, h2) + dot(vR3, h3), least = max(vR0.x, 0.0) * 0.282095 * 0.4;
+  glow = 0.5 * (glow + least + sqrt((glow - least) * (glow - least) + least * least * 0.5));
+  back = glow * vB6.yzw / max(broad, 0.2) * shut;
+  return shut;
+}
+/** Reflection off a surface of roughness a: a few fixed microfacets, each looking at the lights themselves.
+ *  With film below zero the surface reflects `shine` head-on; otherwise it is a clear layer. */
+vec3 mirror(vec3 p, vec3 e, vec3 n, float ne, float a, int many, vec3 shine, float film, float shut, vec3 back) {
+  float sg = n.z >= 0.0 ? 1.0 : -1.0, ka = -1.0 / (sg + n.z), kb = n.x * n.y * ka;
+  vec3 tx = vec3(1.0 + sg * n.x * n.x * ka, sg * kb, -sg * n.x), ty = vec3(kb, sg + n.y * n.y * ka, -n.y);
+  vec3 vl = normalize(vec3(dot(e, tx) * a, dot(e, ty) * a, ne));
+  float up = length(vl.xy);
+  vec3 e1 = up > 1e-5 ? vec3(-vl.y, vl.x, 0.0) / up : vec3(1, 0, 0), e2 = cross(vl, e1);
+  float sk = 0.5 * (1.0 + vl.z), a2 = a * a;
+  vec3 spec = vec3(0.0);
+  for (int i = 0; i < many; i++) {
+    float rr = sqrt((float(i) + 0.5) / float(many)), ph = 2.39996323 * float(i) + 0.6;
+    float u = rr * cos(ph), w0 = rr * sin(ph), w = (1.0 - sk) * sqrt(max(1.0 - u * u, 0.0)) + sk * w0;
+    vec3 h = e1 * u + e2 * w + vl * sqrt(max(1.0 - u * u - w * w, 0.0));
+    vec3 m = normalize(vec3(h.xy * a, max(h.z, 1e-6))); m = normalize(tx * m.x + ty * m.y + n * m.z);
+    vec3 l = reflect(-e, m); float nl = dot(n, l);
+    if (nl <= 0.0) continue;
+    float g = 2.0 * nl / (nl + sqrt(a2 + (1.0 - a2) * nl * nl));
+    spec += schlick(film < 0.0 ? shine : clear(film, dot(e, m)), dot(e, m)) * g * (radiance(p, l, uSpread * a / max(1.0 - rr * rr * 0.96, 0.04)) * (1.0 - shut) + back);
+  }
+  return spec / float(many);
+}
+#ifdef PAINT
+// Racing rubber: scuffed round and round on the tread, with the mould's seam down its middle, ribbed on the
+// shoulders, and finely ringed on the walls. `on` is how much of the pixel is bare rubber.
+void tyreSkin(float px, float on, inout vec3 base, inout float rough, inout vec3 n) {
+  vec3 q = tyreAt, g; float z = abs(q.z), h = tyreHalf, r = length(q.xy), way = vP.z > 0.0 ? 1.0 : -1.0;
+  float tread = smoothstep(0.715, 0.730, r), wide = clamp(1.5 - px * 70.0, 0.0, 1.0), fine = clamp(1.5 - px * 260.0, 0.0, 1.0);
+  float a = lumps(vec3(q.z * 34.0, q.xy * 1.3), 0, g) * wide * 0.5, slope = g.x * wide * 0.25;
+  a += lumps(vec3(q.z * 130.0, q.xy * 2.2), 31, g) * fine; slope += g.x * fine;
+  float worn = tread * on;
+  base *= 1.0 + 0.7 * a * worn; rough *= 1.0 - 0.12 * a * worn; n.z += way * slope * 0.035 * worn;
+  float seam = clamp(0.5 - (abs(q.z + 0.012) - 0.0011) / max(px, 1e-5), 0.0, 1.0) * min(0.0022 / max(px, 1e-5), 1.0) * (0.75 + lumps(q * 6.0, 7, g));
+  base += 0.15 * seam * worn;
+  // Ribs where the tread turns into the wall, then rings down the wall itself.
+  float edge = smoothstep(0.80, 0.86, z / h) * smoothstep(0.676, 0.688, r), wall = (1.0 - smoothstep(0.676, 0.688, r)) * step(h * 0.9, z);
+  float s = z * 0.75 - r * 0.66, rib = sin(s * 520.0) * clamp(1.3 - px * 170.0, 0.0, 1.0);
+  n.z += way * sign(q.z) * rib * 0.05 * edge * on; base *= 1.0 - 0.35 * edge * on;
+  float ring = sin(r * 700.0) * clamp(1.6 - px * 190.0, 0.0, 1.0) * (smoothstep(0.660, 0.672, r) + 1.0 - smoothstep(0.535, 0.547, r));
+  n.xy += vec2(way, 1.0) * q.xy / max(r, 0.1) * ring * 0.09 * wall * on;
+  n = normalize(n);
+}
+#endif
+vec4 far16(float z) { z *= 255.0; return vec4(floor(z) / 255.0, 1.0, fract(z), 1.0); }   // depth in two bytes, coverage between
+#ifdef GLASS
+// Glass is drawn last, over a finished picture of everything solid. Light is bent in at the front,
+// followed through the true shape and bent out again; what it then lands on is looked up in that picture.
+uniform mat3 uCam; uniform float uRange; uniform sampler2D uShot, uFar;
+vec3 undo(vec3 c) {                                     // screen colour back to light
+  c = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); c = -log(max(1.0 - c, 0.002));
+  return (uToe > 0.0 ? 0.5 * (c + sqrt(c * c + 4.0 * c * uToe)) : c) / uPower;
+}
+vec3 beyond(vec3 p, vec3 d) {
+  float t = 0.25, run = max(-dot(d, uCam[2]), 0.25); vec2 at; vec4 z;
+  for (int i = 0; i < 6; i++) {
+    vec3 c = (p + d * t - uEye) * uCam; float q = -c.z; at = (c.xy * uView.xy / q + vec2(-uAside, uView.w)) * 0.5 + 0.5;
+    z = textureLod(uFar, at, 0.0); if (z.g < 0.5) return radiance(p, d, 0.02);
+    t = clamp(t + (((z.r + z.b / 255.0) * 2.0 - 1.0) * uRange + uView.z - q) / run, 0.0, 5.0);
+  }
+  return undo(textureLod(uShot, at, 0.0).rgb);
+}
+bool march(inout vec3 p, vec3 d, out vec3 n) {          // from one face to the next, inside
+  p += d * 0.004; vec4 s;
+  for (int i = 0; i < 14; i++) { s = shape(vId.x, p); if (s.w > -0.0004) break; p -= d * s.w; }
+  n = slope(s); return s.w > -0.01;
+}
+void main() {
+  vec3 p = vP.xyz, n = surface(vId.x, p), e = normalize(uEye - p), back; float ne = max(dot(n, e), 0.02), film = uTop[vId.y].w, shut = blocked(reflect(-e, n), back);
+  vec3 nx = dFdx(n), ny = dFdy(n); float a = sqrt(1e-5 + min(0.25 * (dot(nx, nx) + dot(ny, ny)), 0.18));
+  vec3 tint = uTint[vId.y].rgb, c = mirror(p, e, n, ne, a, 4, vec3(0.0), film, shut, back), left = tint * (1.0 - schlick(clear(film, ne), ne));
+  vec3 q = p, d = refract(-e, n, 1.0 / 1.5), m;
+  for (int i = 0; i < 4; i++) {
+    march(q, d, m); if (dot(d, m) < 0.0) m = -m;
+    vec3 o = refract(d, -m, 1.5), turned = reflect(d, m);
+    if (dot(o, o) < 0.5) { d = turned; continue; }      // too shallow to leave: bounces on inside
+    float co = dot(o, m); vec3 f = schlick(clear(film, co), co);
+    c += left * tint * (1.0 - f) * beyond(q, o);
+    if (i == 0) {                                       // the faint second reflection, off the back face
+      vec3 g = q, h; march(g, turned, h); vec3 w = refract(turned, -h, 1.5);
+      if (dot(w, w) > 0.5) c += left * tint * f * (1.0 - schlick(clear(film, dot(w, h)), dot(w, h))) * radiance(g, w, 0.02) * (1.0 - shut);
+    }
+    break;
+  }
+  c *= uPower; color = vec4(develop(c.r, uToe), develop(c.g, uToe), develop(c.b, uToe), 1.0); depth = far16(vP.w);
+}
+#else
+void main() {
+  vec3 p = vP.xyz, n = surface(vId.x, p), e = normalize(uEye - p);
+  if (!(dot(n, n) > 0.5)) n = dot(vNorm, vNorm) > 0.3 ? normalize(vNorm) : e;
+  // Curvature inside one pixel acts as extra roughness, which stops thin edges from sparkling.
+  vec3 nx = dFdx(n), ny = dFdy(n);
+  float bend = min(0.25 * (dot(nx, nx) + dot(ny, ny)), 0.18), px = length(fwidth(p));
+  vec4 tint = uTint[vId.y], feel = uFeel[vId.y];
+  bool metal = tint.w > 0.5;
+  vec3 n0 = n;
+  float ink = clamp(0.5 - inkOf(vId.x, p) / max(px, 1e-5), 0.0, 1.0);
+  vec3 shine = mix(metal ? tint.rgb : vec3(0.04), vec3(uInkShine), ink), base = mix(metal ? vec3(0.0) : tint.rgb, uInk.rgb, ink);
+  float rough = mix(feel.x, uInk.w, ink), grain = feel.y * (1.0 - ink) * clamp(1.6 - px * feel.z, 0.0, 1.0);
+  vec4 top4 = uTop[vId.y]; float thread = uWeave[vId.y], glow = uGlow[vId.y];
+#ifdef PAINT
+  // Up to two coats of colour over a part's own finish, each edge smoothed across one pixel.
+  vec2 edge = clamp(0.5 - paintOf(vId.x, p) / max(px * 0.75, 1e-5), 0.0, 1.0);
+  for (int k = 0; k < 2; k++) {
+    int f = k == 0 ? CARBON : ACCENT; float on = k == 0 ? edge.x : edge.y; if (on <= 0.0) continue;
+    vec4 t = uTint[f]; bool m = t.w > 0.5;
+    shine = mix(shine, m ? t.rgb : vec3(0.04), on); base = mix(base, m ? vec3(0.0) : t.rgb, on);
+    rough = mix(rough, uFeel[f].x, on); grain = mix(grain, uFeel[f].y * clamp(1.6 - px * uFeel[f].z, 0.0, 1.0), on);
+    top4 = mix(top4, uTop[f], on); glow = mix(glow, uGlow[f], on); if (on > 0.5) { thread = uWeave[f]; metal = m; }
+  }
+  if (tyreHalf > 0.0) tyreSkin(px, 1.0 - edge.y, base, rough, n);
+#endif
+  if (feel.w > 1.5) { float turned = 1.0 - n.x * n.x; grain *= turned * turned * turned; }   // brushing has no direction on faces that meet it end-on
+  if (grain > 0.0 && uPebble[vId.y] > 0.5) n = normalize(n - pebble(vec3(p.x, p.y - uLook.y, p.z), feel.z) * grain);
+  else if (grain > 0.0) n = normalize(n + peel(vec3(p.x / feel.w, p.y - uLook.y, p.z), feel.z) * grain);
+  if (thread > 0.0) n = normalize(n + cloth(p, n0, thread) * clamp(1.7 - px * thread * 1.5, 0.0, 1.0) * 0.60);
+  float ne = dot(n, e);
+  if (ne < 0.02) { n = normalize(n + e * (0.02 - ne)); ne = 0.02; }
+
+  float a = sqrt(rough * rough * rough * rough + bend);
+  vec3 back; float shut = blocked(reflect(-e, n), back);
+#ifdef PAINT
+  float bare = tyreHalf > 0.0 ? 1.0 - edge.y : 0.0;
+  back = mix(back, vec3(dot(back, vec3(0.2126, 0.7152, 0.0722))), bare);
+#endif
+  vec3 c = mirror(p, e, n, ne, a, uMany.x, shine, -1.0, shut, back), top = top4.xyz; top.xz *= 1.0 - ink;
+#ifdef PAINT
+  // Open-pored rubber swallows what falls straight in and shows its bloom only where it curves away.
+  c *= mix(1.0, mix(1.45, 0.46, smoothstep(0.45, 0.96, ne)), bare);
+#endif
+  // Soft-touch skins turn paler where they curve away.
+  if (top.z > 0.0 && !metal) base = mix(base, 0.45 + 0.45 * base / max(max(base.r, base.g), max(base.b, 0.001)), top.z * pow(1.0 - ne, 2.5));
+  float em = clamp(1.0 - ne, 0.0, 1.0), f5 = em * em; f5 *= f5 * em;
+  // Grain tilts a matte surface towards some of the light and away from the rest.
+  float tilt = grain > 0.0 && !metal ? clamp((falling(n) + 0.02) / (falling(n0) + 0.02), 0.2, 2.5) : 1.0;
+  c += base * (0.96 - 0.96 * f5) * (vFill * tilt + glow * smoothstep(0.0, 0.12, vFill.g));
+  if (top.x > 0.0) {                                    // a clear coat lies smooth over the grain
+    float no = max(dot(n0, e), 0.02), film = top4.w; shut = blocked(reflect(-e, n0), back);
+    c = c * (1.0 - top.x * schlick(clear(film, no), no)) + top.x * mirror(p, e, n0, no, sqrt(top.y * top.y * top.y * top.y + bend), uMany.y, vec3(0.0), film, shut, back);
+  }
+  c *= uPower;
+  c = vec3(develop(c.r, uToe), develop(c.g, uToe), develop(c.b, uToe));
+  if (uHaze.z > 0.0) {
+    vec2 at = gl_FragCoord.xy; float fog = hazeAt(0.5 + (uFrame.x * (0.5 + 0.5 * uView.w) - at.y) * uFrame.y / uFrame.z);
+    if (fog > 0.0) c = mix(c, backdrop(vec2(at.x / uSize.x, 1.0 - at.y / uSize.y), 1.0), fog);
+  }
+  color = vec4(c, 1.0);
+  depth = far16(vP.w);
+}
+#endif
+</script>
+<script id="veil-vert" type="x-shader">#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos; layout(location = 1) in uint aPart;
+uniform mat3 uCam; uniform vec3 uEye, uLow; uniform vec4 uView; uniform vec3 uSpan; uniform float uAside;
+flat out int vPart;
+invariant gl_Position;
+void main() {
+  vec3 p = uLow + aPos * uSpan.x, c = (p - uEye) * uCam; float q = -c.z;
+  gl_Position = vec4(c.xy * uView.xy + vec2(-uAside, uView.w) * q, (q - uView.z) / uSpan.z * q, q);
+  vPart = int(aPart);
+}
+</script>
+<script id="veil-frag" type="x-shader">#version 300 es
+precision highp float;
+flat in int vPart;
+layout(location = 0) out vec4 color; layout(location = 1) out vec4 depth;
+void main() { float z = gl_FragCoord.z * 255.0; color = vec4(float(vPart + 1) / 255.0, floor(z) / 255.0, fract(z), 1.0); depth = vec4(0.0); }
+</script>
+<script id="full-vert" type="x-shader">#version 300 es
+void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0); }
+</script>
+<script id="back-frag" type="x-shader">#version 300 es
+precision highp float;
+uniform mat3 uCam; uniform vec3 uEye; uniform vec4 uView; uniform vec2 uSize; uniform float uAside;
+layout(location = 0) out vec4 color; layout(location = 1) out vec4 depth;
+#include studio
+void main() {
+  vec2 q = gl_FragCoord.xy / uSize;
+  vec3 d = uCam * vec3((q.x * 2.0 - 1.0 + uAside) / uView.x, (q.y * 2.0 - 1.0 - uView.w) / uView.y, -1.0);
+  float shade = d.y < -0.001 && !uAfloat ? floorSmooth(uEye.xz - d.xz / d.y * uEye.y) : 1.0;
+  uvec2 h = uvec2(gl_FragCoord.xy) * uvec2(1597334677u, 3812015801u);
+  float n = (float(((h.x ^ h.y) * 1597334677u) >> 8) / 16777216.0 - 0.5) / 255.0;    // hides banding
+  color = vec4((uSweep.x > 0.0 ? sweep(uEye, normalize(d), shade) : backdrop(vec2(q.x, 1.0 - q.y), shade)) + n, 1.0); depth = vec4(0.0);
+}
+</script>
+<script id="copy-frag" type="x-shader">#version 300 es
+precision highp float;
+uniform sampler2D uShot; out vec4 color;
+void main() { color = vec4(texelFetch(uShot, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
+</script>
+<!-- Lens blur, after the MacroLens pass in Bloodshot (github.com/anomalyco/bloodshot, lens_mac.m; MIT, Copyright (c) 2026 Anomaly):
+     circles of confusion beside the picture as light, smaller copies of both, then a sunflower of taps that each count
+     only where their own circle reaches, softly by the gap between taps. Added here: depth of the floor, and things in front spilling over what is sharp. -->
+<script id="film-frag" type="x-shader">#version 300 es
+precision highp float;
+uniform sampler2D uShot, uDepth; uniform mat3 uCam; uniform vec3 uEye; uniform vec4 uView, uLens; uniform float uAside; uniform vec2 uSize; uniform float uRange, uSpark; uniform bool uAfloat;   // lens: circle far away in pixels, focus, widest circle
+out vec4 color;                                          // light, and the circle's radius in pixels: below zero in front of the focus
+#include film
+float circle(ivec2 at) {
+  vec4 d = texelFetch(uDepth, at, 0); vec2 q = (vec2(at) + 0.5) / uSize; float near = 0.0;   // one over the distance; nothing is infinitely far
+  if (d.g > 0.02) near = 1.0 / max(uView.z + ((d.r + d.b / 255.0) / d.g * 2.0 - 1.0) * uRange, 0.01);
+  else if (!uAfloat) { vec3 r = uCam * vec3((q.x * 2.0 - 1.0 + uAside) / uView.x, (q.y * 2.0 - 1.0 - uView.w) / uView.y, -1.0); near = max(-r.y, 0.0) / max(uEye.y, 0.01); }
+  return clamp(uLens.x * (1.0 - uLens.y * near), -uLens.z, uLens.z);
+}
+void main() {
+  // A smoothed edge has a depth halfway between two things, where there is nothing: it goes with the one in front,
+  // and takes that one's colour too unless it is sharp, when the smooth edge is worth keeping.
+  ivec2 at = ivec2(gl_FragCoord.xy), top = ivec2(uSize) - 1, from = at; float c = circle(at), lo = c, hi = c;
+  for (int i = 0; i < 4; i++) {
+    ivec2 n = clamp(at + ivec2(i < 2 ? i * 2 - 1 : 0, i < 2 ? 0 : i * 2 - 5), ivec2(0), top); float z = circle(n);
+    if (z < lo) { lo = z; from = n; } hi = max(hi, z);
+  }
+  if (c - lo > 0.5 && hi - c > 0.5) { c = lo; if (abs(lo) > 3.0) at = from; }
+  vec3 light = undo(texelFetch(uShot, at, 0).rgb); float own = abs(c), y = dot(light, vec3(0.3, 0.6, 0.1));
+  // A photograph's glints are far brighter than its paper and hold their own as they spread. The lamps here are not, so small
+  // bright spots on the object are lifted, by how far they stand out from what lies around them. Broad bright faces are left alone.
+  if (uSpark > 0.0 && own > 2.0 && y > 0.5 && texelFetch(uDepth, at, 0).g > 0.5) {
+    float round = 0.0; for (int i = 0; i < 8; i++) { float a = 0.7854 * float(i); round += dot(undo(textureLod(uShot, (gl_FragCoord.xy + vec2(cos(a), sin(a)) * own * (i % 2 == 0 ? 0.9 : 0.5)) / uSize, 0.0).rgb), vec3(0.3, 0.6, 0.1) / 8.0); }
+    light *= 1.0 + uSpark * 8.0 * smoothstep(1.4, 3.0, y / max(round, 0.05)) * smoothstep(0.5, 1.5, y) * smoothstep(2.0, 0.3 * uLens.z, own);
+  }
+  color = store(vec4(light, c), uLens.z);
+}
+</script>
+<script id="tile-frag" type="x-shader">#version 300 es
+precision highp float;
+uniform sampler2D uFilm; uniform float uTile, uMost; out vec4 color;   // the widest circle in front of the focus, tile by tile
+#include film
+void main() {
+  ivec2 o = ivec2(gl_FragCoord.xy) * int(uTile), top = textureSize(uFilm, 0) - 1; float m = 0.0;
+  for (int j = 0; j < 8; j++) for (int i = 0; i < 8; i++) m = max(m, -load(texelFetch(uFilm, min(o + ivec2((vec2(i, j) + 0.5) * uTile / 8.0), top), 0), uMost).a);
+  color = vec4(m / uMost, 0.0, 0.0, 1.0);
+}
+</script>
+<script id="spread-frag" type="x-shader">#version 300 es
+precision highp float;
+uniform sampler2D uNear; uniform float uTile, uMost; out vec4 color;   // and how far it can spill into the tiles around
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy), top = textureSize(uNear, 0) - 1; float m = 0.0;
+  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
+    float n = texelFetch(uNear, clamp(at + ivec2(i, j), ivec2(0), top), 0).r; vec2 gap = max(abs(vec2(i, j)) - 1.0, 0.0) * uTile;
+    if (n * uMost >= length(gap)) m = max(m, n);
+  }
+  color = vec4(m, 0.0, 0.0, 1.0);
+}
+</script>
+<script id="lens-frag" type="x-shader">#version 300 es
+precision highp float;
+uniform sampler2D uFilm, uNear; uniform vec2 uSize; uniform float uTile, uMost; uniform vec4 uTaps[128]; uniform int uMany; uniform float uShape; out vec4 color;
+#include film
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy); vec2 q = gl_FragCoord.xy / uSize; float many = float(uMany), apart = sqrt(3.14159265 / many);
+  vec4 here = load(texelFetch(uFilm, at, 0), uMost); float own = abs(here.a), front = texelFetch(uNear, at / int(uTile), 0).r * uMost; vec3 c = here.rgb; float reach = own;
+  // Towards the corners the barrel hides part of the opening, so discs narrow to ovals that lie round the middle.
+  vec2 out_ = (q - 0.5) * uSize / (0.5 * length(uSize)); float far = length(out_); out_ /= max(far, 1e-4); mat2 oval = mat2(1.0) - uShape * 0.6 * far * far * outerProduct(out_, out_);
+  if (own >= 0.5) {                                      // what lies around, as far as this point's own circle reaches
+    vec4 sum = vec4(c, 1.0), over = vec4(0.0); float lod = max(log2(own * apart), 0.0), e = max(own * apart, 1.0);
+    for (int i = 0; i < uMany; i++) {
+      vec4 t = uTaps[i], s = load(textureLod(uFilm, q + oval * t.xy * own / uSize, lod), uMost); float r = own * t.z, w = smoothstep(r - e, r + e, abs(s.a));
+      if (here.a < 0.0) w = max(w, smoothstep(1.0, 3.0, s.a - here.a));   // a blurred edge in front lets what is behind it through
+      float nearer = w * smoothstep(1.0, 3.0, here.a - s.a), wide = max(abs(s.a), 1.0), k = own / wide; w -= nearer;
+      if (s.a >= 0.0) over += vec4(s.rgb, 1.0) * nearer * min(k * k, 16.0);   // a smaller circle is as much light in less room
+      sum += vec4(s.rgb, 1.0) * w;
+    }
+    c = sum.rgb / sum.a; if (over.a > 0.0) c = mix(c, over.rgb / over.a, min(over.a / many, 1.0));   // what is nearer lies over it
+  }
+  if (front > max(-here.a, 0.0) + 1.0) {                 // things nearer still, laid over it as far as they cover it
+    vec4 sum = vec4(0.0); float lod = max(log2(front * apart), 0.0), e = max(front * apart, 1.0);
+    for (int i = 0; i < uMany; i++) {
+      vec4 t = uTaps[i], s = load(textureLod(uFilm, q + oval * t.xy * front / uSize, lod), uMost); float r = front * t.z, wide = max(-s.a, 1.0), k = front / wide;
+      sum += vec4(s.rgb, 1.0) * smoothstep(r - e, r + e, -s.a) * smoothstep(1.0, 3.0, here.a - s.a) * min(k * k, 16.0);
+    }
+    if (sum.a > 0.0) { float over = min(sum.a / many, 1.0); c = mix(c, sum.rgb / sum.a, over); reach = mix(own, front, min(over * 2.0, 1.0)); }
+  }
+  color = vec4(show(c), reach / uMost);                  // and how blurred it is, for the last pass
+}
+</script>
+<script id="tidy-frag" type="x-shader">#version 300 es
+precision highp float;
+uniform sampler2D uSoft; uniform vec2 uSize; uniform float uMost; uniform vec4 uTaps[12]; out vec4 color;
+void main() {                                            // evens out what falls between the taps, only where the picture is already blurred
+  ivec2 at = ivec2(gl_FragCoord.xy); vec4 c = texelFetch(uSoft, at, 0); float r = min(c.a * 0.25, 0.15) * uMost;
+  if (r > 0.75) {
+    vec4 sum = vec4(c.rgb, 1.0);
+    for (int i = 0; i < 12; i++) { vec4 s = textureLod(uSoft, (gl_FragCoord.xy + uTaps[i].xy * r) / uSize, 0.0); float w = min(s.a / c.a, 1.0); sum += vec4(s.rgb, 1.0) * w * w; }
+    c.rgb = sum.rgb / sum.a;
+  }
+  uvec2 h = uvec2(at) * uvec2(1597334677u, 3812015801u);
+  color = vec4(c.rgb + (float(((h.x ^ h.y) * 1597334677u) >> 8) / 16777216.0 - 0.5) / 255.0, 1.0);   // the noise hides banding
+}
+</script>
+<script id="s-film" type="x-shader">
+// The picture is blurred as light, not as screen colour, so bright spots stay bright as they spread.
+vec3 undo(vec3 c) { c = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); return -log(max(1.0 - c, 0.002)); }
+vec3 show(vec3 c) { c = 1.0 - exp(-c); return mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(0.41666667)) - 0.055, step(0.0031308, c)); }
+#ifdef BYTES
+vec4 store(vec4 c, float most) { return vec4(c.rgb / 6.25, c.a / most * 0.5 + 0.5); }   // for cards that cannot draw into half floats
+vec4 load(vec4 c, float most) { return vec4(c.rgb * 6.25, (c.a - 0.50196) * 2.0 * most); }
+#else
+vec4 store(vec4 c, float most) { return c; }
+vec4 load(vec4 c, float most) { return c; }
+#endif
+</script>
+<script>window.LIST = {"car": "Racing car", "camera": "Pod camera", "grinder": "Grinder", "cup": "Cup"}; window.LOOKS = {"car": {"scene": "car", "finishes": [{"name": "body", "tint": [0.5728, 0.5392, 0.4983], "metal": true, "rough": 0.31, "grain": 0.01, "fine": 90, "stretch": 1, "coat": 0, "gloss": 0.05, "sheen": 0, "film": 0, "glass": false, "pebble": false, "weave": 0, "glow": 0}, {"name": "carbon", "tint": [0.022, 0.0225, 0.024], "metal": true, "rough": 0.38, "grain": 0, "fine": 25, "stretch": 1, "coat": 0.3, "gloss": 0.22, "sheen": 0, "film": 0, "glass": false, "pebble": false, "weave": 120, "glow": 0}, {"name": "accent", "tint": [1, 0.02, 0.006], "metal": false, "rough": 0.2542, "grain": 0.004, "fine": 141.6431, "stretch": 1, "coat": 0.0075, "gloss": 0.0442, "sheen": 0, "film": 0, "glass": false, "pebble": false, "weave": 0, "glow": 1.6}, {"name": "rubber", "tint": [0.016, 0.0172, 0.0182], "metal": false, "rough": 0.48, "grain": 0.02, "fine": 60, "stretch": 1, "coat": 0, "gloss": 0.05, "sheen": 0, "film": 0, "glass": false, "pebble": false, "weave": 0, "glow": 0}, {"name": "gloss", "tint": [0.013, 0.013, 0.014], "metal": true, "rough": 0.22, "grain": 0, "fine": 25, "stretch": 1, "coat": 0, "gloss": 0.05, "sheen": 0, "film": 0, "glass": false, "pebble": false, "weave": 0, "glow": 0}, {"name": "piano", "tint": [0.018, 0.0185, 0.02], "metal": true, "rough": 0.17, "grain": 0, "fine": 25, "stretch": 1, "coat": 0, "gloss": 0.05, "sheen": 0, "film": 0, "glass": false, "pebble": false, "weave": 0, "glow": 0}, {"name": "mirror", "tint": [0.205, 0.215, 0.238], "metal": true, "rough": 0.19, "grain": 0, "fine": 25, "stretch": 1, "coat": 0, "gloss": 0.05, "sheen": 0, "film": 0, "glass": false, "pebble": false, "weave": 0, "glow": 0}, {"name": "rim", "tint": [0.065, 0.065, 0.067], "metal": true, "rough": 0.21, "grain": 0, "fine": 25, "stretch": 1, "coat": 0, "gloss": 0.05, "sheen": 0, "film": 0, "glass": false, "pebble": false, "weave": 0, "glow": 0}, {"name": "exhaust", "tint": [0.56, 0.5, 0.4], "metal": true, "rough": 0.32, "grain": 0.006, "fine": 60, "stretch": 1, "coat": 0, "gloss": 0.05, "sheen": 0, "film": 0, "glass": false, "pebble": false, "weave": 0, "glow": 0}], "lamps": [{"name": "back", "on": true, "round": 87.2, "up": 43.2, "away": 10, "wide": 18, "tall": 10.96, "soft": 0.6, "power": 1.588, "tilt": 0, "warm": 0.03}, {"name": "left", "on": true, "round": -0.3, "up": 57, "away": 10, "wide": 18, "tall": 4.17, "soft": 0.6, "power": 1.313, "tilt": 0, "warm": 0.03}, {"name": "right", "on": true, "round": 178.3, "up": 57, "away": 10, "wide": 18, "tall": 4.5, "soft": 0.6, "power": 1.035, "tilt": 0, "warm": 0.03}, {"name": "front", "on": true, "round": -90.6, "up": 48.2, "away": 10, "wide": 18, "tall": 9.12, "soft": 1.95, "power": 2.063, "tilt": 0, "warm": 0.03}, {"name": "top", "on": true, "round": 95.3, "up": 90, "away": 10, "wide": 10.08, "tall": 6.9, "soft": 0.6, "power": 1.772, "tilt": 0, "warm": 0.03}], "room": {"up": 0.02, "side": 0.046, "floor": 0.46, "cool": -0.05}, "paper": [0.87, 0.87, 0.87], "sheet": "#dedede", "power": 0.5946, "lens": 0.0586, "haze": 0, "shut": false, "focus": [4.2985, 1.3392, 1.7186], "cam": {"yaw": 1.1457, "pitch": 0.2224, "far": 23.3817, "look": [0.2073, 0.7597, -0.1655], "zoom": 3.6055}}};</script>
+<script src="car.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id), root = document.documentElement;
+  const stage = $('stage'), live = $('live'), sheet = $('sheet');
+  const say = t => { $('note').textContent = t; };
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, RAD = Math.PI / 180;
+  const step = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const unlit = v => { const c = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; return -Math.log(Math.max(1 - c, 1e-4)); };   // display brightness back to light
+  const toHex = c => '#' + c.map(v => Math.round(255 * clamp(v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055, 0, 1)).toString(16).padStart(2, '0')).join('');
+  const fromHex = h => [1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  const copy = o => JSON.parse(JSON.stringify(o));
+
+  let gl, sorts = false, prog = {}, sc = null, now_ = null, dirty = true, relight = true, repaint = true, lift = 0, liftTo = 0;
+
+  // ── graphics card set-up ──
+  const MOST = 8, fill = t => t.replace(/#include (\w+)/g, (_, n) => fill(n === 'scene' ? sc.code : $('s-' + n).textContent)), src = id => fill($(id).textContent.trim());
+  function build(name, v, f, set = '') {
+    if (prog[name]) gl.deleteProgram(prog[name].p);
+    const p = gl.createProgram(), sh = [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]].map(([t, id]) => { const s = gl.createShader(t); gl.shaderSource(s, src(id).replace('\n', '\n' + set)); gl.compileShader(s); gl.attachShader(p, s); return s; });
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(sh.map(s => gl.getShaderInfoLog(s)).join(' ') + gl.getProgramInfoLog(p));
+    const at = {}; prog[name] = { p, u: k => k in at ? at[k] : (at[k] = gl.getUniformLocation(p, k)) };
+  }
+  const texture = (w, h, inner, fmt, type, data, min, mag = min) => {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, inner, w, h, 0, fmt, type, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, min); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, mag);
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+    return t;
+  };
+  const unit = (i, t) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); };
+
+  // ── reading a packed scene (written by bake.blood) ──
+  async function fetchScene(id) {
+    if (!window.SCENES?.[id]) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = id + '.js'; s.onload = ok; s.onerror = () => no(new Error('The scene file did not arrive.')); document.head.append(s); });
+    const packed = Uint8Array.from(atob(window.SCENES[id]), c => c.charCodeAt(0)); window.SCENES[id] = null;
+    const buf = await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    let o = 0;
+    const take = (T, k) => { const a = new T(buf.slice(o, o + k * T.BYTES_PER_ELEMENT)); o += k * T.BYTES_PER_ELEMENT; return a; };
+    const [n, t, fn, rn, nl, nf, notes, code] = take(Uint32Array, 8), h = take(Float32Array, 28), s = { id, n, t, fn, rn };
+    s.home = { eye: [...h.slice(0, 3)], look: [...h.slice(3, 6)], wide: h[6], tall: h[7], lens: h[8] };
+    s.low = h.slice(16, 19); [s.span, s.topB, s.fadeA, s.fadeB, s.half, s.all] = h.slice(19, 25);
+    s.open = take(Float32Array, 16); s.peakT = take(Float32Array, 36); s.peakF = take(Float32Array, 9); const peakR = take(Float32Array, 16);
+    const lamps = Array.from({ length: nl }, () => take(Float32Array, 12)), fins = Array.from({ length: nf }, () => take(Float32Array, 8)), tops = Array.from({ length: nf }, () => h[26] ? take(Float32Array, 8) : [0, 0.05, 0, 0, 0, 0]);
+    const more = take(Float32Array, 64); s.afloat = more[0] > 0; s.toe = more[1]; s.haze = more.slice(2, 5); s.ink = more.slice(5, 9); s.inkShine = more[9]; s.wall = more.slice(12, 60); s.walled = s.wall.some(v => v);
+    s.sweep = more.slice(60, 64); s.deep = h[27] || 1;
+    if (more[10]) { s.grids = more[10] > 1 ? [[384, 140, take(Float32Array, 53760)]] : [[180, 100, take(Float32Array, 18000)], [43, 23, take(Float32Array, 989)]]; s.norm = take(Uint16Array, n * 3); }
+    s.place = take(Uint16Array, n * 4); const levels = [...take(Uint32Array, take(Uint32Array, 1)[0])], more_ = take(Uint32Array, 1)[0], flags = take(Uint8Array, levels.reduce((a, b) => a + b, 0)), moves = take(Uint16Array, more_ * 3);
+    if (s.norm) { const a = new Uint16Array((n + more_) * 3); a.set(s.norm); a.set(take(Uint16Array, more_ * 3), n * 3); s.norm = a; }
+    s.fill = take(Uint16Array, n); s.echo = take(Uint16Array, n); s.index = take(Uint32Array, t);
+    // Tables are stored a column at a time as steps; this adds them back up, row by row.
+    const table = (rows, wide, pad = wide) => { const a = new Int8Array(rows * pad); for (let k = 0; k < wide; k++) for (let i = 0, last = 0, q = k; i < rows; i++, q += pad) { last = (last + buf_[o++]) & 255; a[q] = last; } return a; };
+    const buf_ = new Uint8Array(buf);
+    const fine = (rows, wide, pad = wide) => { const a = new Int16Array(rows * pad); for (let k = 0; k < wide; k++) { for (let i = 0, last = 0, q = k; i < rows; i++, q += pad) { last = (last + buf_[o++]) & 255; a[q] = last * 8; } for (let i = 0, q = k; i < rows; i++, q += pad) a[q] = Math.round((a[q] + buf_[o++] - 1024) * 32767 / 1023); } return a; };
+    s.block = fine(n, 25, 28); s.back = fine(n, 16); s.tb = table(n, 36); s.tf = table(n, 9); s.mix = table(n, 8).map(z => z < 0 ? 127 : z);   // a full share wraps round to negative in older packs
+    s.shade = new Float32Array(fn * fn); for (const w of [256, 1]) for (let i = 0, last = 0; i < fn * fn; i++) { last = (last + buf_[o++]) & 255; s.shade[i] += last * w / 32768; }
+    s.reply = new Float32Array(rn * rn * 16);
+    for (let k = 0; k < 16; k++) for (const w of [16, 1]) for (let i = 0, last = 0; i < rn * rn; i++) { last = (last + buf_[o++]) & 255; s.reply[i * 16 + k] += last * w * peakR[k] / 2047; }
+    for (let i = 0; i < s.reply.length; i++) s.reply[i] -= 2048 * peakR[i % 16] / 2047;
+    const text = new TextDecoder(), info = JSON.parse(text.decode(take(Uint8Array, notes))); s.code = text.decode(take(Uint8Array, code)); s.parts = info.parts; s.opens = info.opens;
+    s.start = {
+      finishes: fins.map((f, i) => ({ name: info.finishes[i], tint: [f[0], f[1], f[2]], metal: f[3] > 0.5, rough: f[4], grain: f[5], fine: f[6], stretch: f[7] || 1, coat: tops[i][0], gloss: tops[i][1] || 0.05, sheen: tops[i][2], film: tops[i][3], glass: tops[i][4] > 0, pebble: tops[i][5] > 0, weave: tops[i][6] || 0, glow: tops[i][7] || 0 })),
+      lamps: lamps.map((l, i) => ({ name: info.lights[i], on: true, round: Math.atan2(l[0], l[2]) / RAD, up: Math.asin(clamp(l[1], -1, 1)) / RAD, away: l[3], wide: l[4] * 2, tall: l[5] * 2, soft: l[6], power: l[7], tilt: l[8] / RAD, warm: +l[9].toFixed(4) })),
+      room: { up: h[9], side: h[10], floor: h[11], cool: h[12] },
+      paper: [...h.slice(13, 16)], sheet: null, power: h[25] || 1, lens: h[8], haze: s.haze[2],
+    };
+    s.start.sheet = toHex([0, 0, 0].map(() => { const v = h[14]; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }));
+    refine(s, levels, flags, moves);
+    s.base = light(s.start, s.start.sheet, s.afloat);
+    const { scene, cam: from, ...look } = window.LOOKS?.[id] || {}; s.first = { ...copy(s.start), ...look }; s.stand = from;   // chosen since the bake: `first` is what people see, `start` stays what the baked light was made with
+    return s;
+  }
+
+  /** Repeats the engine's splits (refine.blood): the fine mesh is rebuilt here instead of being downloaded.
+   *  Every new point remembers the two it lies between, which is where its baked light comes from. */
+  function refine(s, levels, flags, moves) {
+    const more = moves.length / 3, n = s.n, pos = new Uint16Array((n + more) * 4), from = new Uint32Array(more * 2); pos.set(s.place);
+    let t = s.index, v = n, f = 0;
+    for (const count of levels) {
+      const head = new Uint32Array(v), next = new Uint32Array(count + 1), other = new Uint32Array(count + 1), made = new Uint32Array(count + 1), edge = new Uint32Array(t.length); let last = 0, splits = 0;
+      for (let k = 0; k < t.length; k++) {
+        const p = t[k], q = t[k % 3 === 2 ? k - 2 : k + 1], a = p < q ? p : q, b = p < q ? q : p; let e = head[a];
+        while (e && other[e] !== b) e = next[e];
+        if (!e) {
+          e = ++last; other[e] = b; next[e] = head[a]; head[a] = e;
+          if (flags[f++]) {
+            const m = v - n; made[e] = v; from[m * 2] = a; from[m * 2 + 1] = b; splits++;
+            for (let c = 0; c < 3; c++) pos[v * 4 + c] = Math.round((pos[a * 4 + c] + pos[b * 4 + c]) / 2) + moves[c * more + m] - 32768;
+            pos[v * 4 + 3] = pos[a * 4 + 3]; v++;
+          }
+        }
+        edge[k] = e;
+      }
+      if (!splits) break;
+      const r = new Uint32Array(t.length * 4); let o = 0; const put = (...x) => { for (const q of x) r[o++] = q; };
+      for (let k = 0; k < t.length; k += 3) {
+        const c0 = t[k], c1 = t[k + 1], c2 = t[k + 2], m0 = made[edge[k]], m1 = made[edge[k + 1]], m2 = made[edge[k + 2]], c = (m0 > 0) + (m1 > 0) + (m2 > 0);
+        if (!c) { r[o++] = c0; r[o++] = c1; r[o++] = c2; } else if (c === 3) put(c0, m0, m2, m0, c1, m1, m2, m1, c2, m0, m1, m2);
+        else { let [a, b, d, x, y] = m0 && !m2 ? [c0, c1, c2, m0, m1] : m1 && !m0 ? [c1, c2, c0, m1, m2] : [c2, c0, c1, m2, m0]; if (c === 1) put(a, x, d, x, b, d); else put(x, b, y, a, x, y, a, y, d); }
+      }
+      t = r.slice(0, o);
+    }
+    const block = new Int16Array(v * 28); block.set(s.block);
+    for (let i = n, k = 0; i < v; i++, k += 2) for (let q = 0, o = i * 28, a = from[k] * 28, b = from[k + 1] * 28; q < 25; q++) block[o + q] = (block[a + q] + block[b + q]) >> 1;
+    // Glass goes to the end of the list, to be drawn over everything else.
+    let solid = t.length; const seen = s.parts.map(f => s.start.finishes[f].glass);
+    if (seen.includes(true)) { const a = [], b = []; for (let k = 0; k < t.length; k += 3) (seen[pos[t[k] * 4 + 3]] ? b : a).push(t[k], t[k + 1], t[k + 2]); solid = a.length; t = Uint32Array.from(a); const all = new Uint32Array(solid + b.length); all.set(t); all.set(b, solid); t = all; }
+    Object.assign(s, { place: pos, index: t, t: t.length, solid, block, from, full: v });
+  }
+
+  // ── light, summarised as sixteen smooth terms per colour, so baked shadows and bounces can follow it ──
+  const DIRS = Array.from({ length: 4096 }, (_, i) => { const y = 1 - (i + 0.5) / 2048, r = Math.sqrt(1 - y * y), a = i * 2.39996323; return [r * Math.cos(a), y, r * Math.sin(a)]; });
+  const terms = ([x, y, z]) => { const xx = x * x, yy = y * y, zz = z * z; return [0.282095, 0.488603 * y, 0.488603 * z, 0.488603 * x, 1.092548 * x * y, 1.092548 * y * z, 0.315392 * (3 * zz - 1), 1.092548 * x * z, 0.546274 * (xx - yy), 0.590044 * y * (3 * xx - yy), 2.890611 * x * y * z, 0.457046 * y * (5 * zz - 1), 0.373177 * z * (5 * zz - 3), 0.457046 * x * (5 * zz - 1), 1.445306 * z * (xx - yy), 0.590044 * x * (xx - 3 * yy)]; };
+  const BASIS = DIRS.map(d => Float64Array.from(terms(d))), fade = x => 1 / (1 + Math.exp(-x));
+  const hue = w => w >= 0 ? [1 + 0.35 * w, 1, 1 - 0.5 * w] : [1 + 0.3 * w, 1, 1 - 0.5 * w];
+  function axes(l) {
+    const a = l.round * RAD, b = l.up * RAD, c = [Math.cos(b) * Math.sin(a), Math.sin(b), Math.cos(b) * Math.cos(a)], x = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+    const g = (l.tilt || 0) * RAD, u0 = [Math.cos(a), 0, -Math.sin(a)], w0 = x(c, u0), u = u0.map((v, i) => v * Math.cos(g) + w0[i] * Math.sin(g));
+    return { c, u, w: x(c, u) };
+  }
+  function tones(s, sheet0) {                          // room light by direction, tinted by coloured paper
+    const cool = [1 - s.room.cool, 1 - 0.6 * s.room.cool, 1 + 0.2 * s.room.cool], was = unlit(parseInt(sheet0.slice(1, 3), 16) / 255);
+    const cast = [1, 3, 5].map(i => unlit(parseInt(s.sheet.slice(i, i + 2), 16) / 255) / was);
+    return { cast, cool, above: cool.map((c, i) => s.room.up * c * lerp(1, cast[i], 0.35)), side: cool.map((c, i) => s.room.side * c * lerp(1, cast[i], 0.8)), ground: cool.map((c, i) => s.room.floor * c * lerp(1, cast[i], 0.8)) };
+  }
+  function light(s, sheet0, afloat) {
+    const on = s.lamps.filter(l => l.on).map(l => ({ ...l, ...axes(l), rgb: hue(l.warm).map(v => v * l.power) })), t = tones(s, sheet0);
+    const env = [0, 1, 2].map(() => new Float64Array(16)), plain = [0, 1, 2].map(() => new Float64Array(16));
+    DIRS.forEach((d, i) => {
+      const a = afloat ? Math.abs(d[1]) : d[1] <= 0 ? step(0, 0.3, -d[1]) : step(0, 0.8, d[1]), far = d[1] <= 0 ? 'floor' : 'up', least = afloat ? 0 : 0.03, faint = afloat ? 1 : step(-0.5, 0, d[1]), sum = [0, 0, 0];
+      if (faint > 0) for (const l of on) {
+        const z = dot(d, l.c); if (z < 0.05) continue;
+        const k = l.away / z, x = dot(d, l.u) * k, y = dot(d, l.w) * k, q = faint * (fade((l.wide / 2 - x) / l.soft) + fade((l.wide / 2 + x) / l.soft) - 1) * (fade((l.tall / 2 - y) / l.soft) + fade((l.tall / 2 + y) / l.soft) - 1);
+        for (let c = 0; c < 3; c++) sum[c] += l.rgb[c] * q;
+      }
+      for (let c = 0; c < 3; c++) {
+        const r = Math.max(lerp(t.side[c], (d[1] <= 0 ? t.ground : t.above)[c], a) + sum[c], least) * 4 * Math.PI / 4096;
+        const p = Math.max(lerp(s.room.side, s.room[far], a) * t.cool[c] + sum[c], least) * 4 * Math.PI / 4096;
+        for (let e = 0; e < 16; e++) { env[c][e] += r * BASIS[i][e]; plain[c][e] += p * BASIS[i][e]; }
+      }
+    });
+    return { on, env, plain, t };
+  }
+
+  /** `keep` is how much of the baked picture still stands; dimmer rooms keep less, so its grain is never magnified.
+   *  Works out what new lights and finishes do to the baked light, and sends it to the graphics card. */
+  function shine() {
+    const s = sc, L = s.now = light(now_, s.start.sheet, s.afloat), keep = Math.min(1, L.env[1][0] / s.base.env[1][0]), diff = L.env.map((c, k) => c.map((v, e) => (v - keep * s.base.env[k][e]) / 127)), dl = [0, 1, 2].map(k => Float64Array.from(s.peakT, (p, x) => p * diff[k][x % 9])), df = diff.map(c => Float64Array.from(s.peakF, (p, e) => p * c[e]));
+    const [R, G, B] = dl, rel = now_.finishes.map((f, i) => { const a = s.start.finishes[i], top = Math.max(...a.tint), was = a.metal ? top : top * 0.94 + 0.05; return f.tint.map(v => (f.metal ? v : v * 0.94 + 0.05) / was); });
+    const cast = [0, 2].map(c => s.base.env[c][0] / s.base.env[1][0]), nf = Math.min(rel.length, 8), k0 = s.topB / 32767, boost = s.boost = clamp(L.env[1][0] / s.base.env[1][0], 1, 12), out = s.out, wide = s.wide, { tb, tf, mix, back, fill, echo } = s;
+    for (let i = 0, a = 0, m = 0, x = 0, w = 0, v = 0; i < s.n; i++, a += 22, m += 8, x += 36, w += 9, v += 16) {
+      let r0 = 0, g0 = 0, b0 = 0, g1 = 0, g2 = 0, g3 = 0, fr = 0, fg = 0, fb = 0;
+      for (let e = 0; e < 9; e++) {
+        const t = tb[x + e], u = tf[w + e];
+        r0 += t * R[e]; g0 += t * G[e]; b0 += t * B[e]; g1 += tb[x + 9 + e] * G[9 + e]; g2 += tb[x + 18 + e] * G[18 + e]; g3 += tb[x + 27 + e] * G[27 + e];
+        fr += u * df[0][e]; fg += u * df[1][e]; fb += u * df[2][e];
+      }
+      const old = back[v] * k0, was = old * keep, is = Math.max(was + g0, 0.002), lit = was + g0 > 0.002, gain = Math.min(old > 0.004 ? is / old : 1, 12), q = 32767 / (s.topB * boost), clip = z => z > 32767 ? 32767 : z < -32767 ? -32767 : z;
+      out[a] = clip(is * q); out[a + 1] = clip((back[v + 1] * k0 * keep + g1) * q); out[a + 2] = clip((back[v + 2] * k0 * keep + g2) * q); out[a + 3] = clip((back[v + 3] * k0 * keep + g3) * q);
+      for (let e = 4; e < 16; e++) out[a + e] = clip(back[v + e] * gain / boost);
+      let cr = 0, cg = 0, cb = 0, all = 0;
+      for (let f = 0; f < nf; f++) { const z = mix[m + f]; if (z > 0) { cr += z * rel[f][0]; cg += z * rel[f][1]; cb += z * rel[f][2]; all += z; } }
+      if (all) { cr /= all; cg /= all; cb /= all; } else cr = cg = cb = 1;
+      const h = a + 16, F = fill[i] * 4 / 65535 * keep, E = echo[i] * 4 / 65535 * keep;
+      wide[h] = Math.min(65535, Math.max(0, (F + E * cr) * cast[0] + fr) * 10922.5); wide[h + 1] = Math.min(65535, Math.max(0, F + E * cg + fg) * 10922.5); wide[h + 2] = Math.min(65535, Math.max(0, (F + E * cb) * cast[1] + fb) * 10922.5);
+      cr *= cast[0]; cb *= cast[1];
+      wide[h + 3] = Math.min(65535, (lit ? clamp((was + r0) / is, 0, 4) : 1) * cr * 16383); wide[h + 4] = Math.min(65535, cg * 16383); wide[h + 5] = Math.min(65535, (lit ? clamp((was + b0) / is, 0, 4) : 1) * cb * 16383);
+    }
+    for (let i = s.n, k = 0; i < s.full; i++, k += 2) {  // points added by smoothing take the average of their two parents
+      const a = s.from[k], b = s.from[k + 1];
+      for (let q = 0; q < 16; q++) out[i * 22 + q] = (out[a * 22 + q] + out[b * 22 + q]) >> 1;
+      for (let q = 16; q < 22; q++) wide[i * 22 + q] = (wide[a * 22 + q] + wide[b * 22 + q]) >> 1;
+    }
+    gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, s.moving); gl.bufferSubData(gl.ARRAY_BUFFER, 0, out);
+
+    // The floor: open light, less what the subject now blocks. The sharp baked shadow is kept and only corrected.
+    const hold = Math.min(1, L.plain[1][0] / s.base.plain[1][0]), sum = c => c.reduce((q, v, e) => q + v * s.open[e], 0) / s.all;
+    const gain = L.plain.map((c, k) => Math.max(0.02, hold + sum(c) - hold * sum(s.base.plain[k]))), N = s.rn, M = s.fn, fix = new Float32Array(N * N);
+    for (let i = 0, o = 0; i < N * N; i++) { let q = 0; for (let e = 0; e < 16; e++) q += s.reply[o++] * (L.plain[1][e] - hold * s.base.plain[1][e]); fix[i] = q / s.all; }
+    const still = L.plain[1].every((v, e) => Math.abs(v - s.base.plain[1][e]) < 1e-9), pix = still ? s.shade : new Float32Array(M * M);
+    if (!still) for (let j = 0; j < M; j++) {
+      const y = j / (M - 1) * (N - 1), y0 = Math.min(y | 0, N - 2), b = y - y0;
+      for (let i = 0; i < M; i++) {
+        const x = i / (M - 1) * (N - 1), x0 = Math.min(x | 0, N - 2), a = x - x0, k = y0 * N + x0;
+        pix[j * M + i] = clamp((s.shade[j * M + i] * hold + ((fix[k] * (1 - a) + fix[k + 1] * a) * (1 - b) + (fix[k + N] * (1 - a) + fix[k + N + 1] * a) * b)) / gain[1], 0, 2);
+      }
+    }
+    s.gain = s.afloat ? [1, 1, 1] : gain; unit(0, s.floor);
+    for (let l = 0, w = M, p = pix; ; l++) {               // smaller and smaller copies, for blurred reflections of the floor
+      gl.texImage2D(gl.TEXTURE_2D, l, gl.R16F, w, w, 0, gl.RED, gl.FLOAT, p); if (w === 1) break;
+      const h = w >> 1, q = new Float32Array(h * h); for (let j = 0; j < h; j++) for (let i = 0; i < h; i++) { const k = 2 * (j * w + i); q[j * h + i] = (p[k] + p[k + 1] + p[k + w] + p[k + w + 1]) / 4; } w = h; p = q;
+    }
+  }
+
+  function place(s) {                                   // buffers for a scene
+    s.vao = gl.createVertexArray(); gl.bindVertexArray(s.vao);
+    const buffer = (data, use = gl.STATIC_DRAW, kind = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); gl.bindBuffer(kind, b); gl.bufferData(kind, data, use); return b; };
+    const at = (i, size, type, stride, off) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, size, type, true, stride, off); };
+    s.buffers = [buffer(s.place)]; at(0, 3, gl.UNSIGNED_SHORT, 8, 0); gl.enableVertexAttribArray(1); gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_SHORT, 8, 6);
+    s.buffers.push(buffer(s.block)); for (let k = 0; k < 7; k++) at(2 + k, 4, gl.SHORT, 56, k * 8);
+    s.out = new Int16Array(s.full * 22); s.wide = new Uint16Array(s.out.buffer);
+    s.buffers.push(s.moving = buffer(s.out, gl.DYNAMIC_DRAW)); for (let k = 0; k < 4; k++) at(9 + k, 4, gl.SHORT, 44, k * 8);
+    at(13, 3, gl.UNSIGNED_SHORT, 44, 32); at(14, 3, gl.UNSIGNED_SHORT, 44, 38);
+    if (s.norm) { s.buffers.push(buffer(s.norm)); at(15, 3, gl.UNSIGNED_SHORT, 6, 0); }
+    if (s.grids) s.sheets = s.grids.map(([w, h, d]) => texture(w, h, gl.R32F, gl.RED, gl.FLOAT, d, gl.NEAREST));
+    s.buffers.push(buffer(s.index, gl.STATIC_DRAW, gl.ELEMENT_ARRAY_BUFFER));
+    s.floor = texture(s.fn, s.fn, gl.R16F, gl.RED, gl.FLOAT, s.shade, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR);
+    s.place = s.block = s.index = s.norm = s.grids = null;
+  }
+
+  // ── camera ──
+  let cam = null;
+  const reset = () => { if (sc.stand) { cam = copy(sc.stand); return; } const o = sc.opens, h = o ? { eye: o.slice(0, 3), look: o.slice(3, 6) } : sc.home, d = h.eye.map((v, i) => v - h.look[i]), far = Math.hypot(...d); cam = { yaw: Math.atan2(d[0], d[2]), pitch: Math.asin(d[1] / far), far, look: [...h.look], zoom: o ? o[6] : 1 }; };
+  function eye() {
+    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+    const z = [sy * cp, sp, cy * cp], x = [cy, 0, -sy], y = [-sy * sp, cp, -cy * sp];
+    return { m: [...x, ...y, ...z], x, y, at: cam.look.map((v, i) => v + z[i] * cam.far) };
+  }
+
+  // ── one frame ──
+  let W = 0, H = 0, film = null, quality = 1, empty, floats = false, still = true;
+  const three = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
+  function reel() {                                     // off-screen picture with depth, only for glass and lens blur
+    if (film && film.w === W && film.h === H) return film;
+    if (film) { film.r.forEach(r => gl.deleteRenderbuffer(r)); film.t.forEach(t => gl.deleteTexture(t)); [film.a, film.b, ...film.f].forEach(f => gl.deleteFramebuffer(f)); }
+    const n = Math.min(4, gl.getParameter(gl.MAX_SAMPLES)), a = gl.createFramebuffer(), b = gl.createFramebuffer(), r = [], t = [];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, a);
+    for (const [k, f] of [[gl.COLOR_ATTACHMENT0, gl.RGBA8], [gl.COLOR_ATTACHMENT1, gl.RGBA8], [gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24]]) {
+      const x = gl.createRenderbuffer(); r.push(x); gl.bindRenderbuffer(gl.RENDERBUFFER, x); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, f, W, H); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, k, gl.RENDERBUFFER, x);
+    }
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b);
+    for (const k of [0, 1]) { const x = texture(W, H, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, gl.LINEAR); t.push(x); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + k, gl.TEXTURE_2D, x, 0); }
+    return film = { w: W, h: H, a, b, r, t, f: [] };
+  }
+  // ── lens blur: circles of confusion, smaller copies, then a gather (extra.html says where it comes from) ──
+  const suns = {}, sun = (n, shape = 0) => suns[n + ':' + shape] ??= Float32Array.from({ length: n * 4 }, (_, k) => {
+    const i = k >> 2, r = Math.sqrt((i + 0.5) / n), a = i * 2.39996323, blade = Math.PI / 7, side = ((a + 0.3) % (2 * blade)) - blade;
+    const q = r * lerp(1, Math.cos(blade) / Math.cos(side) * 1.05, shape);   // seven blades, bowed: the third number stays the round reach
+    return [q * Math.cos(a), q * Math.sin(a), r, 0][k & 3];
+  });
+  const widest = () => Math.max(4, Math.sqrt(W * H) * 0.04);
+  function bench(set) {                                 // the pictures the blur works in, made once per size
+    if (set.f.length) return;
+    const tile = set.tile = Math.max(8, Math.ceil(widest() / 2)), w = Math.ceil(W / tile), h = Math.ceil(H / tile);
+    const more = [texture(W, H, floats ? gl.RGBA16F : gl.SRGB8_ALPHA8, gl.RGBA, floats ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null, gl.LINEAR_MIPMAP_NEAREST, gl.LINEAR), ...[0, 1].map(() => texture(w, h, gl.R8, gl.RED, gl.UNSIGNED_BYTE, null, gl.NEAREST)), texture(W, H, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, gl.LINEAR)];
+    gl.bindTexture(gl.TEXTURE_2D, more[0]); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 4);
+    for (const t of more) { const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); set.f.push(f); set.t.push(t); }
+    set.tw = w; set.th = h;
+  }
+  function blurred(set, a, soft, sharp) {
+    bench(set); const most = widest(), use = (name, f, w = W, h = H) => { const p = prog[name]; gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, w, h); gl.useProgram(p.p); gl.uniform1f(p.u('uTile'), set.tile); gl.uniform1f(p.u('uMost'), most); return p; };
+    let p = use('film', set.f[0]); lens(p, a); unit(0, set.t[0]); unit(1, set.t[1]); gl.uniform1i(p.u('uShot'), 0); gl.uniform1i(p.u('uDepth'), 1);
+    gl.uniform4f(p.u('uLens'), soft, sharp, most, 0); gl.uniform1f(p.u('uRange'), RANGE()); gl.uniform2f(p.u('uSize'), W, H); gl.uniform1i(p.u('uAfloat'), +sc.afloat); gl.uniform1f(p.u('uSpark'), now_.spark ?? 0.5); three();
+    unit(0, set.t[2]); gl.generateMipmap(gl.TEXTURE_2D);
+    p = use('tile', set.f[1], set.tw, set.th); gl.uniform1i(p.u('uFilm'), 0); three();
+    p = use('spread', set.f[2], set.tw, set.th); unit(1, set.t[3]); gl.uniform1i(p.u('uNear'), 1); three();
+    const many = still ? 128 : quality >= 1 ? 64 : quality > 0.55 ? 40 : 28;   // fewer taps while moving: each then reads a smaller copy, so it stays smooth
+    const shape = Math.round((now_.shape ?? 0.5) * 20) / 20;
+    p = use('lens', set.f[3]); unit(1, set.t[4]); gl.uniform1f(p.u('uShape'), shape); gl.uniform1i(p.u('uFilm'), 0); gl.uniform1i(p.u('uNear'), 1); gl.uniform2f(p.u('uSize'), W, H); gl.uniform1i(p.u('uMany'), many); gl.uniform4fv(p.u('uTaps'), sun(many, shape)); three();
+    p = use('tidy', null); unit(0, set.t[5]); gl.uniform1i(p.u('uSoft'), 0); gl.uniform2f(p.u('uSize'), W, H); gl.uniform4fv(p.u('uTaps'), sun(12)); three();
+  }
+  // What is sharp: the middle of the picture, or a point on the object that stays sharp as you walk round it.
+  let rack = null;
+  function sharp(e) {
+    const p = now_.focus, to = p ? Math.max(cam.far - dot(p.map((v, i) => v - cam.look[i]), e.m.slice(6)), 0.05) : cam.far; if (!rack) return to;
+    const t = (performance.now() - rack.t) / 450; if (t >= 1 || calm.matches) { rack = null; return to; }
+    return 1 / lerp(1 / rack.from, 1 / to, step(0, 1, t));   // even steps of one over the distance, as a focus ring moves
+  }
+  const widestLens = () => Math.max(0.6, sc.home.wide * 0.13);
+  function refocus(p) {                                 // a tap with the blur off opens the lens half way, unless it was closed by hand
+    const from = sharp(eye()), grow = p && !now_.lens && !now_.shut; if (grow) now_.lens = widestLens() / 2;
+    now_.focus = p; rack = { t: performance.now(), from, grow }; dirty = true;
+  }
+  const low = matchMedia('(max-width: 640px)');           // narrow screens have the settings along the bottom, others at the side
+  function aim(w, h) {                                  // fits the picture into whatever the settings leave free
+    const under = low.matches ? lift * (sheet.offsetHeight + 8) / Math.max(stage.clientHeight, 1) : 0, side = low.matches ? 0 : Math.min(lift * (sheet.offsetWidth + 16) / Math.max(stage.clientWidth, 1), 0.6);
+    const fw = w * (1 - side), fh = h * (1 - under), slim = lerp(0.74, 1, clamp((fw / fh - 0.5) / 0.3, 0, 1)), k = Math.max(sc.home.wide * slim / fw, sc.home.tall * (low.matches ? lerp(1, 0.88, lift) : 1) / fh) / cam.zoom;
+    const e = eye(); return { ...e, k, side, view: [2 * cam.far / (k * w), 2 * cam.far / (k * h), cam.far, under] };
+  }
+  const RANGE = () => sc.span * 1.1 + Math.hypot(...cam.look.map((v, i) => v - sc.home.look[i]));
+  function lens(p, a) {
+    gl.uniformMatrix3fv(p.u('uCam'), false, a.m); gl.uniform3fv(p.u('uEye'), a.at); gl.uniform4fv(p.u('uView'), a.view); gl.uniform1f(p.u('uAside'), a.side);
+    gl.uniform3fv(p.u('uLow'), sc.low); gl.uniform3f(p.u('uSpan'), sc.span, sc.topB * (sc.boost || 1), RANGE());
+  }
+  function studio(p) {
+    gl.uniform1i(p.u('uAfloat'), +sc.afloat); gl.uniform1f(p.u('uToe'), sc.toe); gl.uniform3f(p.u('uHaze'), sc.haze[0], sc.haze[1], now_.haze ?? sc.haze[2]); gl.uniform1i(p.u('uHasWall'), +sc.walled); gl.uniform4fv(p.u('uSweep'), sc.sweep); gl.uniform3f(p.u('uSweepAt'), sc.fadeA, sc.fadeB, sc.deep); if (sc.walled) gl.uniform1fv(p.u('uWall'), sc.wall);
+    gl.uniform3fv(p.u('uPaper'), now_.paper); gl.uniform3fv(p.u('uSheet'), sc.now.t.cast.map((v, i) => v * sc.gain[i])); gl.uniform2f(p.u('uSize'), W, H);
+    unit(0, sc.floor); gl.uniform1i(p.u('uFloor'), 0); gl.uniform1f(p.u('uHalf'), sc.half); gl.uniform1f(p.u('uGridStep'), 2 * sc.half / sc.fn); gl.uniform1f(p.u('uPower'), now_.power); }
+  function draw() {
+    if (relight || repaint) { shine(); relight = repaint = false; }
+    const d = Math.min(devicePixelRatio || 1, 2.5) * quality, w = window.SIZE?.[0] || Math.max(1, Math.round(stage.clientWidth * d)), h = window.SIZE?.[1] || Math.max(1, Math.round(stage.clientHeight * d));
+    if (w !== W || h !== H) { live.width = W = w; live.height = H = h; }
+    const a = aim(W, H), grow = rack?.grow && !calm.matches ? step(0, 1, (performance.now() - rack.t) / 450) : 1, f = sharp(a), soft = now_.lens * grow * a.view[0] * W / 2 / f, blur = soft > 0.7, glass = sc.solid < sc.t, off = blur || glass, set = off ? reel() : null;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, off ? set.a : null); gl.viewport(0, 0, W, H);
+    let p = prog.back; gl.useProgram(p.p); gl.bindVertexArray(empty); gl.disable(gl.DEPTH_TEST);
+    lens(p, a); studio(p); three();
+    // Depth first, so the expensive shading runs only on what is actually visible.
+    // Apple's chips already do that by themselves, and there a second trip through the shape only costs time.
+    gl.bindVertexArray(sc.vao); gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT);
+    if (!sorts) {
+      p = prog.veil; gl.useProgram(p.p); lens(p, a);
+      gl.colorMask(false, false, false, false); gl.depthFunc(gl.LESS); gl.drawElements(gl.TRIANGLES, sc.solid, gl.UNSIGNED_INT, 0); gl.colorMask(true, true, true, true);
+    }
+    gl.depthFunc(gl.LEQUAL);
+    surfaces(prog.part, a);
+    gl.drawElements(gl.TRIANGLES, sc.solid, gl.UNSIGNED_INT, 0);
+    const develop = () => {                              // smooths the edges of what is drawn so far, ready to be read
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, set.a); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, set.b);
+      for (const k of [0, 1]) { gl.readBuffer(gl.COLOR_ATTACHMENT0 + k); gl.drawBuffers(k ? [gl.NONE, gl.COLOR_ATTACHMENT1] : [gl.COLOR_ATTACHMENT0, gl.NONE]); gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST); }
+    };
+    if (glass) {
+      develop(); gl.bindFramebuffer(gl.FRAMEBUFFER, set.a); p = prog.glass; surfaces(p, a); gl.uniformMatrix3fv(p.u('uCam'), false, a.m); gl.uniform1f(p.u('uRange'), RANGE());
+      unit(4, set.t[0]); unit(5, set.t[1]); gl.uniform1i(p.u('uShot'), 4); gl.uniform1i(p.u('uFar'), 5);
+      gl.depthFunc(gl.LESS); gl.drawElements(gl.TRIANGLES, sc.t - sc.solid, gl.UNSIGNED_INT, sc.solid * 4);
+    }
+    if (off) {
+      develop(); gl.bindVertexArray(empty); gl.disable(gl.DEPTH_TEST);
+      if (blur) blurred(set, a, soft, f);
+      else { gl.bindFramebuffer(gl.FRAMEBUFFER, null); p = prog.copy; gl.useProgram(p.p); unit(0, set.t[0]); gl.uniform1i(p.u('uShot'), 0); three(); }
+    }
+  }
+  function surfaces(p, a) {                              // everything the material programs need to know
+    gl.useProgram(p.p); lens(p, a); studio(p); gl.uniform1f(p.u('uSpread'), window.SPREAD ?? 0.18); gl.uniform2i(p.u('uMany'), ...(quality >= 1 ? [12, 8] : quality > 0.55 ? [8, 5] : [6, 4]));   // glints followed per pixel
+    const on = sc.now.on.slice(0, MOST), t = sc.now.t; gl.uniform1i(p.u('uLamps'), on.length);
+    if (on.length) {
+      gl.uniform4fv(p.u('uLampC'), on.flatMap(l => [...l.c, l.away])); gl.uniform4fv(p.u('uLampU'), on.flatMap(l => [...l.u, l.wide / 2])); gl.uniform4fv(p.u('uLampW'), on.flatMap(l => [...l.w, l.tall / 2])); gl.uniform4fv(p.u('uLampP'), on.flatMap(l => [...l.rgb, l.soft]));
+    }
+    gl.uniform3fv(p.u('uAbove'), t.above); gl.uniform3fv(p.u('uSide'), t.side); gl.uniform3fv(p.u('uGround'), t.ground); gl.uniform3fv(p.u('uLook'), sc.home.look);
+    gl.uniform4fv(p.u('uTint'), now_.finishes.flatMap(f => [...f.tint, +f.metal])); gl.uniform4fv(p.u('uFeel'), now_.finishes.flatMap(f => [f.rough, f.grain, f.fine, f.stretch || 1])); gl.uniform1iv(p.u('uFinish'), sc.parts);
+    gl.uniform4fv(p.u('uTop'), now_.finishes.flatMap(f => [f.coat, f.gloss, f.sheen, f.film])); gl.uniform1fv(p.u('uPebble'), now_.finishes.map(f => +f.pebble)); gl.uniform1fv(p.u('uWeave'), now_.finishes.map(f => f.weave || 0)); gl.uniform1fv(p.u('uGlow'), now_.finishes.map(f => f.glow || 0)); gl.uniform3fv(p.u('uEnv'), Array.from({ length: 9 }, (_, e) => sc.now.env.map(c => c[e] * (e ? e < 4 ? 2 / 3 : 0.25 : 1))).flat());
+    gl.uniform4fv(p.u('uInk'), sc.ink); gl.uniform1f(p.u('uInkShine'), sc.inkShine); gl.uniform3f(p.u('uFrame'), H, a.k, sc.home.tall);
+    if (sc.sheets) sc.sheets.forEach((t, i) => { unit(2 + i, t); gl.uniform1i(p.u('uSheet' + i), 2 + i); });
+  }
+  function pick(x, y) {                                 // which finish is under a tap, and where it was touched
+    const f = gl.createFramebuffer(), c = gl.createRenderbuffer(), z = gl.createRenderbuffer(), w = stage.clientWidth, h = stage.clientHeight;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    for (const [r, k, t] of [[c, gl.COLOR_ATTACHMENT0, gl.RGBA8], [z, gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT16]]) { gl.bindRenderbuffer(gl.RENDERBUFFER, r); gl.renderbufferStorage(gl.RENDERBUFFER, t, 1, 1); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, k, gl.RENDERBUFFER, r); }
+    gl.viewport(-Math.round(x), -Math.round(h - 1 - y), w, h); gl.clearColor(0, 0, 0, 0); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(prog.veil.p); gl.bindVertexArray(sc.vao); const a = aim(w, h); lens(prog.veil, a); gl.drawElements(gl.TRIANGLES, sc.t, gl.UNSIGNED_INT, 0);
+    const o = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, o);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); gl.deleteRenderbuffer(c); gl.deleteRenderbuffer(z);
+    const r = [((x + 0.5) / w * 2 - 1 + a.side) / a.view[0], (1 - (y + 0.5) / h * 2 - a.view[3]) / a.view[1], -1], d = [0, 1, 2].map(i => a.m[i] * r[0] + a.m[3 + i] * r[1] + a.m[6 + i] * r[2]);
+    const t = o[0] ? cam.far + ((o[1] + o[2] / 255) / 255 * 2 - 1) * RANGE() : !sc.afloat && d[1] < -0.02 ? -a.at[1] / d[1] : 0;   // the floor can be touched too
+    return { finish: o[0] ? sc.parts[o[0] - 1] : -1, at: t > 0 ? a.at.map((v, i) => v + d[i] * t) : null };
+  }
+
+  // ── pacing: draw only when something changed. If a device falls behind while moving, it drops
+  // sharpness until it keeps up, wins it back when there is time to spare, and redraws at full
+  // sharpness once things stop. Phones start a step down, so the first drag is already smooth. ──
+  let last = 0, slow = 0, spare = 0, run = 0, pace = matchMedia('(pointer: coarse)').matches ? 0.7 : 1, best = 1, quiet = 0;
+  function keep(dt) {                                   // dt: how long the last frame of a movement took
+    if (dt > 24) { spare = 0; slow += dt > 60 ? 3 : 1; } else { slow = Math.max(0, slow - 0.5); spare++; }
+    if (slow > 5 && pace > 0.3) { best = pace * 0.95; pace = Math.max(pace * clamp(Math.sqrt(18 / dt), 0.5, 0.88), 0.3); slow = 0; }
+    else if (spare > 90 && pace < best) { pace = Math.min(pace * 1.12, best); spare = 0; }
+  }
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  function tick(now) {
+    const dt = now - last; last = now;
+    if (glide) coast(); if (rack) dirty = true;
+    if (Math.abs(liftTo - lift) > 0.0005) { lift = calm.matches ? liftTo : liftTo + (lift - liftTo) * Math.exp(-Math.min(dt, 50) / 85); if (Math.abs(liftTo - lift) < 0.002) lift = liftTo; dirty = true; }
+    if (dirty && gl && sc) {
+      dirty = still = false; quality = pace; draw(); still = true; quiet = now; save();
+      if (++run > 2 && !document.hidden) keep(dt);
+    } else if (run && gl && now - quiet > (fingers.size ? 500 : 140)) { run = slow = spare = 0; if (quality < 1 || now_.lens > 0) { quality = 1; draw(); } }   // a finger resting mid-drag is left alone for longer
+    requestAnimationFrame(tick);
+  }
+
+  // ── hands ──
+  const fingers = new Map(); let gap = 0, mid = null, vx = 0, vy = 0, moved = 0, glide = false, tap = null;
+  const turn = (a, b) => { cam.yaw -= a; cam.pitch = clamp(cam.pitch + b, sc.afloat ? -1.57 : 0.02, 1.57); dirty = true; if (showing('light')) mark(); };
+  const zoom = k => { cam.zoom = clamp(cam.zoom * k, 0.5, 9); dirty = true; sync('zoom'); };
+  function slide(dx, dy) { const a = aim(stage.clientWidth, stage.clientHeight), h = sc.home.look; cam.look = cam.look.map((v, i) => clamp(v - a.x[i] * dx * a.k + a.y[i] * dy * a.k, h[i] - 4, h[i] + 4)); cam.look[1] = Math.max(cam.look[1], 0); dirty = true; }
+  const both = () => { const [a, b] = [...fingers.values()]; return { g: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+  stage.addEventListener('pointerdown', e => {
+    if (!cam) return;
+    stage.setPointerCapture(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey });
+    tap = fingers.size === 1 && e.button !== 2 && !e.shiftKey ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; glide = false; vx = vy = 0; if (fingers.size === 2) { mid = both(); gap = mid.g; }
+  });
+  stage.addEventListener('contextmenu', e => e.preventDefault());
+  stage.addEventListener('pointermove', e => {
+    const f = fingers.get(e.pointerId); if (!f) return;
+    const dx = e.clientX - f.x, dy = e.clientY - f.y; f.x = e.clientX; f.y = e.clientY;
+    if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 7) tap = null;
+    if (fingers.size === 1) {
+      if (f.pan) return slide(dx, dy);
+      const k = 3.6 / Math.min(innerWidth, innerHeight) / Math.sqrt(cam.zoom);
+      vx = vx * 0.4 + dx * k * 0.6; vy = vy * 0.4 + dy * k * 0.6; moved = performance.now(); turn(dx * k, dy * k);
+    } else if (fingers.size === 2) { const m = both(); if (gap > 0) zoom(m.g / gap); slide(m.x - mid.x, m.y - mid.y); gap = m.g; mid = m; vx = vy = 0; }
+  });
+  const done = e => {
+    if (!fingers.delete(e.pointerId) || fingers.size) return;
+    if (tap && e.type === 'pointerup' && performance.now() - tap.t < 400) {   // a tap sets the focus, or picks a surface while that is turned on
+      const f = pick(e.clientX, e.clientY); dirty = true;
+      if (picks && showing('material')) { if (f.finish >= 0) { which = f.finish; material(); } }
+      else if (f.at) { refocus(f.at); if (root.classList.contains('open')) view(); }
+    }
+    glide = performance.now() - moved < 60 && !calm.matches;
+  };
+  function coast() { vx *= 0.94; vy *= 0.94; if (Math.hypot(vx, vy) < 0.0006) glide = false; else turn(vx, vy); }
+  stage.addEventListener('pointerup', done); stage.addEventListener('pointercancel', done);
+  stage.addEventListener('wheel', e => { e.preventDefault(); if (cam) zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016))); }, { passive: false });
+  stage.addEventListener('keydown', e => {
+    if (!cam) return; const s = { ArrowLeft: [-0.12, 0], ArrowRight: [0.12, 0], ArrowUp: [0, 0.1], ArrowDown: [0, -0.1] }[e.key];
+    if (s) { e.preventDefault(); turn(...s); } else if (e.key === '+' || e.key === '=') zoom(1.15); else if (e.key === '-') zoom(1 / 1.15);
+  });
+
+  // ── the settings ──
+  const pages = { lens: $('lens'), camera: $('camera'), material: $('material'), light: $('light') }; let which = 0, lamp = 0, picks = false;
+  const showing = n => root.classList.contains('open') && !pages[n].hidden;
+  const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) k.startsWith('on') ? n.addEventListener(k.slice(2), v) : v !== false && v != null && n.setAttribute(k, v); n.append(...kids.filter(k => k != null && k !== '')); return n; };
+  const live_ = {}, sync = id => live_[id]?.();
+  function dial(label, lo, hi, get, put, fmt = v => v.toFixed(2), id) {   // the whole row is the slider; the input under it is for keys and screen readers
+    const o = el('output'), i = el('input', { type: 'range', min: lo, max: hi, step: (hi - lo) / 400, 'aria-label': label, oninput: () => { put(+i.value); paint(); } }), row = el('div', { class: 'line dial' }, el('span', {}, label), o, i);
+    const paint = () => { const v = get(); o.textContent = fmt(v); i.setAttribute('aria-valuetext', o.textContent); row.style.setProperty('--at', clamp((v - lo) / (hi - lo), 0, 1) * 100 + '%'); if (document.activeElement !== i || id) i.value = v; };
+    const to = e => { const b = row.getBoundingClientRect(); i.value = lo + clamp((e.clientX - b.left) / b.width, 0, 1) * (hi - lo); put(+i.value); paint(); };
+    let from = null;                                     // a finger must move sideways first, so that scrolling the list changes nothing
+    row.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); from = { x: e.clientX, on: e.pointerType === 'mouse' }; row.setPointerCapture(e.pointerId); if (from.on) { row.classList.add('held'); to(e); } });
+    row.addEventListener('pointermove', e => { if (!from) return; if (!from.on && Math.abs(e.clientX - from.x) > 5) { from.on = true; row.classList.add('held'); } if (from.on) to(e); });
+    const end = e => { if (from && e.type === 'pointerup') to(e); from = null; row.classList.remove('held'); };
+    row.addEventListener('pointerup', end); row.addEventListener('pointercancel', end);
+    i.value = get(); paint(); if (id) live_[id] = paint;
+    return row;
+  }
+  const group = (...kids) => el('div', { class: 'group' }, ...kids), act = (label, run) => el('button', { class: 'act', onclick: run }, label);
+  const down = () => { const s = el('span'); s.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>'; return s.firstChild; };
+  function choose(label, list, at, put) {               // list: [value, name]
+    const s = el('select', { 'aria-label': label, onchange: () => put(s.value) }, ...list.map(([v, n]) => el('option', { value: v }, n[0].toUpperCase() + n.slice(1)))); s.value = at;
+    return el('div', { class: 'line pick' }, el('span', {}, label), el('output', {}, s.selectedOptions[0]?.textContent ?? ''), down(), s);
+  }
+  function hueRow(label, get, put) {
+    const o = el('output', {}, get()), i = el('input', { type: 'color', value: get(), 'aria-label': label, oninput: () => { put(i.value); o.textContent = i.value; } });
+    return el('label', { class: 'line hue' }, label, o, i);
+  }
+  const either = (label, a, b, on, put) => el('div', { class: 'line two', role: 'group', 'aria-label': label }, el('span', {}, label), el('div', {}, el('button', { 'aria-pressed': !on, onclick: () => put(false) }, a), el('button', { 'aria-pressed': !!on, onclick: () => put(true) }, b)));
+  const pct = v => Math.round(v * 100) + '%', deg = v => Math.round(v) + '°', plain = v => v.toFixed(1);
+  const sets = [['Aluminium', [0.905, 0.91, 0.915], true, 0.40], ['Steel', [0.62, 0.61, 0.59], true, 0.24], ['Black', [0.055, 0.056, 0.06], true, 0.38], ['Brass', [0.86, 0.64, 0.30], true, 0.28], ['Copper', [0.92, 0.56, 0.42], true, 0.28], ['Bronze', [0.42, 0.29, 0.19], true, 0.38], ['White', [0.80, 0.79, 0.76], false, 0.42], ['Clay', [0.55, 0.15, 0.05], false, 0.45], ['Sage', [0.22, 0.32, 0.22], false, 0.42], ['Navy', [0.02, 0.045, 0.13], false, 0.35], ['Rubber', [0.80, 0.715, 0.20], false, 0.62, { sheen: 0.45 }], ['Gloss', [0.010, 0.010, 0.011], false, 0.40, { coat: 1, gloss: 0.06 }], ['Lacquer', [0.42, 0.012, 0.010], false, 0.35, { coat: 1, gloss: 0.08 }]];
+
+  const same = (f, [, c, m, r, more = {}]) => f.metal === m && Math.abs(f.rough - r) < 0.003 && c.every((v, i) => Math.abs(v - f.tint[i]) < 0.004) && Math.abs(f.coat - (more.coat || 0)) < 0.005 && Math.abs(f.sheen - (more.sheen || 0)) < 0.005;
+  function material() {
+    const f = now_.finishes[which = clamp(which, 0, now_.finishes.length - 1)], change = () => { repaint = dirty = true; mine(); };
+    const film = () => dial('Lens coating', 0, 800, () => f.film, v => { f.film = v; dirty = true; }, v => v < 1 ? 'none' : Math.round(v) + ' nm');
+    const called = el('output'), dots = f.glass ? [] : sets.map(s => { const [n, c, m, r, more] = s; return el('button', { class: 'set', 'aria-label': n, title: n, onclick: () => { f.tint = [...c]; f.metal = m; f.rough = r; Object.assign(f, { coat: 0, sheen: 0, film: 0 }, more); change(); material(); pages.material.querySelectorAll('.set')[sets.indexOf(s)].focus({ preventScroll: true }); } }, el('span', { class: 'dot' + (m ? '' : ' flat'), style: '--c:' + toHex(c) })); });
+    const mine = () => { const at = sets.findIndex(s => same(f, s)); dots.forEach((d, i) => d.setAttribute('aria-pressed', i === at)); called.textContent = at < 0 ? 'Own' : sets[at][0]; };
+    pages.material.replaceChildren(
+      group(choose('Surface', now_.finishes.map((g, i) => [i, g.name]), which, v => { which = +v; material(); pages.material.querySelector('select').focus({ preventScroll: true }); }),
+        either('Tap to pick', 'Off', 'On', picks, v => { picks = v; material(); })),
+      group(...(f.glass ? [] : [el('div', { class: 'line' }, 'Finish', called), el('div', { class: 'sets', role: 'group', 'aria-label': 'Ready-made finishes' }, ...dots), either('Kind', 'Painted', 'Metal', f.metal, v => { f.metal = v; change(); material(); })]),
+        hueRow('Colour', () => toHex(f.tint), v => { f.tint = fromHex(v); change(); }),
+        ...(f.glass ? [film()] : [
+          dial('Roughness', 0.08, 0.9, () => f.rough, v => { f.rough = v; dirty = true; mine(); }, pct),
+          dial('Clear coat', 0, 1, () => f.coat, v => { f.coat = v; dirty = true; mine(); }, v => v < 0.005 ? 'none' : pct(v)),
+          dial('Coat roughness', 0.03, 0.6, () => f.gloss, v => { f.gloss = v; dirty = true; }, pct),
+          dial('Soft touch', 0, 1, () => f.sheen, v => { f.sheen = v; dirty = true; mine(); }, v => v < 0.005 ? 'none' : pct(v)),
+          dial('Grain', 0, f.pebble ? 0.6 : 0.12, () => f.grain, v => { f.grain = v; if (f.fine < 5) f.fine = 50; dirty = true; }, v => pct(v / (f.pebble ? 0.6 : 0.12))),
+          dial('Grain size', 0.4, 4, () => 100 / Math.max(f.fine, 25), v => { f.fine = 100 / v; dirty = true; }, plain),
+          dial('Brushed', 1, 80, () => f.stretch || 1, v => { f.stretch = v; dirty = true; }, v => v < 1.5 ? 'no' : pct(v / 80)),
+          f.film ? film() : ''])));
+    mine();
+  }
+
+  const PAD = 60;                                       // the dome seen from above: centre overhead, rim level with the floor
+  const spot = l => { const a = (l.round * RAD) - cam.yaw, r = (90 - l.up) / (sc.afloat ? 180 : 90) * PAD; return [66 + Math.sin(a) * r, 66 + Math.cos(a) * r]; };
+  function mark() {
+    const p = $('pad'); if (!p || lamp >= now_.lamps.length) return;
+    p.querySelector('g').innerHTML = now_.lamps.map((l, i) => { if (i === lamp || !l.on) return ''; const [x, y] = spot(l); return `<circle class="other" cx="${x}" cy="${y}" r="5"/>`; }).join('') + (([x, y]) => `<circle class="me${now_.lamps[lamp].power < 0 ? ' block' : ''}" cx="${x}" cy="${y}" r="10"/>`)(spot(now_.lamps[lamp]));
+    const l = now_.lamps[lamp]; p.setAttribute('aria-valuetext', `${Math.round(l.round)} degrees round, ${Math.round(l.up)} degrees up`); sync('round'); sync('up');
+  }
+  function lights() {
+    const L = now_.lamps, change = () => { relight = dirty = true; }, room = lamp >= L.length, l = L[lamp];
+    const top = group(choose('Light', [...L.map((q, i) => [i, q.name + (q.on ? '' : ' (off)')]), [L.length, 'Room']], Math.min(lamp, L.length), v => { lamp = +v; lights(); pages.light.querySelector('select').focus({ preventScroll: true }); }),
+      L.length < MOST ? act('Add a light', () => { let n = L.length + 1; while (L.some(q => q.name === 'light ' + n)) n++; L.push({ name: 'light ' + n, on: true, round: cam.yaw / RAD + 40, up: 35, away: 7, wide: 3, tall: 3, soft: 0.4, power: 1.5, warm: 0, tilt: 0 }); lamp = L.length - 1; change(); lights(); }) : '');
+    if (room) {
+      const r = now_.room;
+      pages.light.replaceChildren(top, group(
+        dial('From above', 0, 3, () => r.up, v => { r.up = v; change(); }), dial('From the sides', 0, 3, () => r.side, v => { r.side = v; change(); }), dial('Off the floor', 0, 3, () => r.floor, v => { r.floor = v; change(); }),
+        dial('Tint', -0.3, 0.3, () => r.cool, v => { r.cool = v; change(); }, v => Math.abs(v) < 0.01 ? 'neutral' : v > 0 ? 'cool' : 'warm'),
+        hueRow('Backdrop', () => now_.sheet, v => { now_.sheet = v; change(); })));
+    } else {
+      const pad = el('div'); pad.innerHTML = `<svg id="pad" viewBox="0 0 132 132" tabindex="0" role="slider" aria-label="Light position"><circle class="ring" cx="66" cy="66" r="60"/><circle class="ring" cx="66" cy="66" r="40"/><circle class="ring" cx="66" cy="66" r="20"/><path class="ring" d="M66 6v120M6 66h120"/><text x="66" y="123">front</text><g></g></svg>`;
+      const least = sc.afloat ? -89 : 0, wrap = v => (v + 540) % 360 - 180, svg = pad.firstChild, move = e => { const b = svg.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * 132 - 66, y = (e.clientY - b.top) / b.height * 132 - 66; l.round = ((Math.atan2(x, y) + cam.yaw) / RAD % 360 + 540) % 360 - 180; l.up = clamp(90 - Math.hypot(x, y) / PAD * (sc.afloat ? 180 : 90), least, 89); change(); mark(); };
+      svg.addEventListener('pointerdown', e => { svg.setPointerCapture(e.pointerId); move(e); }); svg.addEventListener('pointermove', e => { if (svg.hasPointerCapture(e.pointerId)) move(e); });
+      svg.addEventListener('keydown', e => { const k = { ArrowLeft: [-6, 0], ArrowRight: [6, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] }[e.key]; if (k) { e.preventDefault(); l.round += k[0]; l.up = clamp(l.up + k[1], least, 89); change(); mark(); } });
+      const tip = el('p', { class: 'hint' }), tell = () => { tip.textContent = l.power < 0 ? 'Below zero it is a black flag that takes light away.' : sc.afloat ? 'Drag the dot to move the light. The centre is overhead, the rim is underneath.' : 'Drag the dot to move the light. The centre is overhead.'; };
+      tell();
+      pages.light.replaceChildren(top,
+        group(el('div', { class: 'where' }, el('div', {}, dial('Round', -180, 180, () => wrap(l.round), v => { l.round = v; change(); mark(); }, deg, 'round'), dial('Up', least, 89, () => l.up, v => { l.up = v; change(); mark(); }, deg, 'up')), svg), tip,
+          dial('Brightness', -3, Math.max(6, Math.ceil(l.power * 1.5)), () => l.power, v => { const s = v < 0 !== l.power < 0; l.power = v; change(); if (s) { mark(); tell(); } }), dial('Warmth', -1, 1, () => l.warm, v => { l.warm = v; change(); }, v => Math.abs(v) < 0.02 ? 'neutral' : (v > 0 ? 'warm ' : 'cool ') + pct(Math.abs(v))),
+          dial('Width', 0.4, Math.max(14, Math.ceil(l.wide)), () => l.wide, v => { l.wide = v; change(); }, plain), dial('Height', 0.4, Math.max(14, Math.ceil(l.tall)), () => l.tall, v => { l.tall = v; change(); }, plain),
+          dial('Distance', 2.5, Math.max(16, Math.ceil(l.away)), () => l.away, v => { l.away = v; change(); }, plain), dial('Edge softness', 0.02, 2, () => l.soft, v => { l.soft = v; change(); }), dial('Tilt', -180, 180, () => wrap(l.tilt || 0), v => { l.tilt = v; change(); }, deg)),
+        group(either('Lit', 'Off', 'On', l.on, v => { l.on = v; change(); lights(); }), act('Remove this light', () => { L.splice(lamp, 1); lamp = Math.max(0, lamp - 1); change(); lights(); })));
+      mark();
+    }
+  }
+  function view() {
+    const most = widestLens();
+    $('name').textContent = window.LIST[sc.id];
+    $('scene').replaceChildren(group(choose('Scene', Object.entries(window.LIST), sc.id, v => load(v))));
+    pages.lens.replaceChildren(group(
+      dial('Lens blur', 0, most, () => now_.lens, v => { now_.lens = v; now_.shut = !v; dirty = true; }, v => pct(v / most)),
+      dial('Blur highlights', 0, 1, () => now_.spark ?? 0.5, v => { now_.spark = v; dirty = true; }, pct),
+      dial('Blur shape', 0, 1, () => now_.shape ?? 0.5, v => { now_.shape = v; dirty = true; }, v => v < 0.03 ? 'round' : pct(v)),
+      now_.focus ? act('Focus on the middle', () => { refocus(null); view(); }) : el('p', { class: 'hint' }, 'Tap the picture to choose what stays sharp.')));
+    pages.camera.replaceChildren(group(
+      dial('Exposure', -3, 3, () => Math.log2(now_.power), v => { now_.power = 2 ** v; dirty = true; }, v => (v > 0 ? '+' : '') + v.toFixed(1)),
+      dial('Zoom', -1, 3.17, () => Math.log2(cam.zoom), v => { cam.zoom = 2 ** v; dirty = true; }, v => (2 ** v).toFixed(1) + '×', 'zoom'),
+      sc.haze[2] ? dial('Haze', 0, 1, () => now_.haze ?? sc.haze[2], v => { now_.haze = v; dirty = true; }, pct) : '',
+      act('Reset camera', () => { reset(); dirty = true; view(); })));
+  }
+  async function share() {                               // every setting, as text to paste into a chat
+    const b = $('copy').lastChild, tidy = v => JSON.parse(JSON.stringify(v, (k, x) => typeof x === 'number' ? +x.toFixed(4) : x)), text = JSON.stringify(tidy({ scene: sc.id, ...now_, cam }));
+    document.querySelector('.paste')?.remove();
+    try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
+    catch { const t = el('textarea', { class: 'paste', readonly: '', 'aria-label': 'Settings' }); t.value = text; $('copy').after(t); t.focus(); t.select(); b.textContent = 'Select and copy'; }
+    setTimeout(() => { b.textContent = 'Copy settings'; }, 2500);
+  }
+  $('copy').addEventListener('click', share);
+  const refill = () => { if (sc) { view(); material(); lights(); } };
+  for (const b of document.querySelectorAll('.folder')) {
+    const p = $(b.getAttribute('aria-controls')), set = on => { p.hidden = !on; b.setAttribute('aria-expanded', on); };
+    b.addEventListener('click', () => { set(p.hidden); if (p === pages.light && !p.hidden) mark(); }); set(p === pages.lens || !low.matches && p !== pages.light);
+  }
+  function open(on) { root.classList.toggle('open', on); $('gear').setAttribute('aria-expanded', on); sheet.style.removeProperty('--pull'); liftTo = +on; dirty = true; if (on) { refill(); $('shut').focus({ preventScroll: true }); } else $('gear').focus({ preventScroll: true }); }
+  $('gear').addEventListener('click', () => sc && open(true)); $('shut').addEventListener('click', () => open(false));
+  addEventListener('keydown', e => { if (e.key === 'Escape' && root.classList.contains('open')) open(false); });
+  $('undo').addEventListener('click', () => { now_ = copy(sc.first); lamp = which = 0; reset(); relight = dirty = true; refill(); });
+  const grip = $('grip'); let hold = null;
+  grip.addEventListener('pointerdown', e => { grip.setPointerCapture(e.pointerId); hold = { y: e.clientY, d: 0, t: performance.now() }; sheet.classList.add('held'); });
+  grip.addEventListener('pointermove', e => { if (hold) { hold.d = Math.max(0, e.clientY - hold.y); sheet.style.setProperty('--pull', hold.d + 'px'); } });
+  const drop = () => { if (!hold) return; const quick = hold.d > 24 && performance.now() - hold.t < 260; sheet.classList.remove('held'); if (quick || hold.d > sheet.offsetHeight * 0.3 || hold.d < 3) open(false); else sheet.style.setProperty('--pull', '0px'); hold = null; };
+  grip.addEventListener('pointerup', drop); grip.addEventListener('pointercancel', drop);
+  new ResizeObserver(() => { dirty = true; }).observe(stage);
+
+  // ── scenes ──
+  const kept = {};
+  async function load(id, was) {
+    if (sc?.id === id) return;
+    try {
+      let s = kept[id]; if (!s) { if (sc) live.style.opacity = 0.35; say('Loading'); s = kept[id] = await fetchScene(id); place(s); s.state = copy(s.first); was ??= recall(s); }
+      if (sc) sc.state = now_;
+      sc = s; now_ = s.state; which = lamp = 0; build('part', 'part-vert', 'part-frag'); if (s.solid < s.t) build('glass', 'part-vert', 'part-frag', '#define GLASS\n'); reset(); adopt(was); relight = true; draw(); dirty = true; live.style.opacity = 1; say('');
+      if (root.classList.contains('open')) refill();
+    } catch (e) { console.error(e); live.style.opacity = sc ? 1 : 0; say(e.message); if (!sc) throw e; setTimeout(() => say(''), 4000); }
+  }
+  // Settings are kept in this browser, and carried across when the page itself is updated.
+  const stamp = s => { let h = 7; for (const c of JSON.stringify(s.first, (k, v) => ['stretch', 'tilt', 'haze', 'coat', 'gloss', 'sheen', 'film', 'glass', 'pebble', 'weave', 'glow'].includes(k) ? undefined : v)) h = (h * 31 + c.charCodeAt(0)) | 0; return h; };
+  const kin = d => d?.now?.finishes && d.now.lamps && d.now.room && d.cam ? d : null;
+  // Saves from the version before the surfaces were made smoother still count; only untouched grain moves on.
+  const PAST = {"case": [69075429, [0.04, 0.01, 0.012, 0, 0.04, 0, 0]], "grinder": [-540617851, [0.03, 0.018, 0, 0]]};
+  const recall = s => { try { const d = kin(JSON.parse(localStorage.getItem('studio:' + s.id))); return d && [stamp(s), PAST[s.id]?.[0]].includes(d.stamp) ? d : null; } catch { return null; } };
+  let saver = 0;
+  const save = () => { clearTimeout(saver); saver = setTimeout(() => { try { localStorage.setItem('studio:' + sc.id, JSON.stringify({ stamp: stamp(sc), now: now_, cam })); } catch {} }, 500); };
+  function adopt(d) {                                   // takes over earlier settings, on this version's own paper
+    if (!d || d.now.finishes.length !== sc.start.finishes.length) return;
+    const old = '#' + Math.round(clamp(d.now.paper[1], 0, 1) * 255).toString(16).padStart(2, '0').repeat(3);
+    now_ = copy(d.now); now_.finishes = now_.finishes.map((f, i) => ({ ...copy(sc.first.finishes[i]), ...f })); now_.finishes.forEach((f, i) => { if (Math.abs(f.grain - (PAST[sc.id]?.[1][i] ?? -1)) < 1e-4) f.grain = sc.first.finishes[i].grain; }); if (now_.sheet === old) now_.sheet = sc.first.sheet; now_.paper = [...sc.start.paper]; cam = { ...cam, ...d.cam };
+  }
+  async function begin(data) {
+    gl = live.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!window.KEEP });
+    if (!gl) throw new Error('This browser has WebGL 2 turned off, and the live view needs it.');
+    const card = gl.getExtension('WEBGL_debug_renderer_info'); sorts = /Apple/.test(gl.getParameter(card ? card.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    empty = gl.createVertexArray(); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK);
+    build('veil', 'veil-vert', 'veil-frag'); build('back', 'full-vert', 'back-frag'); build('copy', 'full-vert', 'copy-frag');
+    floats = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')) && !window.BYTES; const how = floats ? '' : '#define BYTES\n';
+    for (const n of ['film', 'tile', 'spread', 'lens', 'tidy']) build(n, 'full-vert', n + '-frag', how);
+    const was = kin(data?.scene in window.LIST ? data : null);
+    await load(was ? was.scene : Object.keys(window.LIST)[0], was);
+    window.claude?.hot?.snapshot?.(() => ({ scene: sc.id, now: now_, cam }));
+    window.PLAY = { load, draw, get cam() { return cam; }, set cam(c) { cam = c; }, get shot() { return sc.home; }, get now() { return now_; }, get gain() { return sc.gain; }, fresh() { relight = true; dirty = false; }, home() { reset(); now_ = copy(sc.first); relight = true; } };
+    requestAnimationFrame(tick);
+  }
+  live.addEventListener('webglcontextlost', e => { e.preventDefault(); live.style.opacity = 0; say('The graphics card stopped. Reload to carry on.'); gl = null; });
+  const boot = d => begin(d).catch(e => { console.error(e); live.style.opacity = 0; say(e.message); }), hot = window.claude?.hot;
+  hot?.ready ? hot.ready(boot) : boot(hot?.data);
+}
+</script>
+</body>
+</html>
