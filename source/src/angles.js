@@ -12,7 +12,6 @@ function angleMenu() {
   return row
 }
 function setAngle([, ,yaw,pitch,far,shift,focus]) {
-  if(sc.id!=='car')return
   glide=false
   rack=null
   cam={yaw,pitch,far,shift,zoom:1,look:[...sc.home.look]}
@@ -22,7 +21,7 @@ function setAngle([, ,yaw,pitch,far,shift,focus]) {
   if(showing('light'))mark()
 }
 function clearAngle() {
-  if(sc.id!=='car'||!root.classList.contains('open'))return
+  if(!root.classList.contains('open'))return
   const select=pages.camera.querySelector('select')
   if(select?.value){
     select.value=''

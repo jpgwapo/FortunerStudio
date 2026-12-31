@@ -36,12 +36,10 @@ function pack(a,stride){
  }
  return Buffer.from(delta.buffer)
 }
-const packed=gzipSync(Buffer.concat([readFileSync('src/studio.bin'),mesh.subarray(0,8),Buffer.from(Uint32Array.of(dragging.length).buffer),pack(place,4),pack(normal,3),pack(attr,5),pack(allIndices,1)]),{level:process.env.RELEASE?9:3})
+const packed=gzipSync(Buffer.concat([mesh.subarray(0,8),Buffer.from(Uint32Array.of(dragging.length).buffer),pack(place,4),pack(normal,3),pack(attr,5),pack(allIndices,1)]),{level:process.env.RELEASE?9:3})
 let html=src('studio.html')
 const replace=(a,b)=>{if(!html.includes(a))throw Error(a);html=html.replace(a,()=>b)}
-const manifest=html.split('\n').find(x=>x.startsWith('<script>window.LIST'))
-const looks=JSON.parse(manifest.split('window.LOOKS = ')[1].split(';')[0])
-const car=looks.car
+const car={scene:'car',finishes:[],...JSON.parse(src('lighting.json'))}
 const colors=[
  ['Pearl white',[.947,.98,.966],.247,0,.923,.09],
  ['Anthracite',[.022,.025,.029],.48,0],
@@ -56,48 +54,12 @@ const colors=[
 ]
 car.finishes=colors.map(([name,tint,rough,metal,coat=0,gloss=.05],i)=>({name,tint,rough,metal:!!metal,coat,gloss,grain:0,fine:80,stretch:1,weave:0,glass:false,pebble:false,glow:i===8?.16:0,film:0,sheen:0}))
 const [,,yaw,pitch,far,shift,focus]=walkaround[0]
-Object.assign(car,{cam:{yaw,pitch,far,shift,look:[0,.919,0],zoom:1},lens:.003,focus})
-replace(manifest,manifest.split('window.LOOKS = ')[0].replace('Racing car','2024 Toyota Fortuner')+'window.LOOKS = '+JSON.stringify(looks)+';</script>')
-replace('Blood studio with lens blur (Copy)','2024 Toyota Fortuner · Blood Studio')
-html=html.replace(/<meta name="claude:search".*/,'').replace('<link rel="artifact-thumbnail" href="thumb.png">','')
+Object.assign(car,{lens:.003,haze:0,shut:false,focus,cam:{yaw,pitch,far,shift,look:[0,.919,0],zoom:1}})
 const viewer=src('viewer.js').replace('BLOOD_PROGRAM',b64(readFileSync('model/fortuner.wasm'))).replace('FORTUNER_PARTS',JSON.stringify(parts))
-replace('<script src="car.js"></script>','<script id="vehicle-frag" type="x-shader">'+src('automotive.frag')+'</script>\n<script>window.SCENES={car:"'+b64(packed)+'"};\n'+viewer+'</script>')
-replace('if (more[10])',`if(id==='car'){
-      unpackFortuner(s,take,window.LOOKS.car)
-      s.base=light(s.start,s.start.sheet,false)
-      return s
-    }
-    if (more[10])`)
-replace('const [R, G, B] = dl',`if(s.id==='car'){
-      s.gain=L.plain.map((c,k)=>Math.max(.01,c[0]/s.base.plain[k][0]))
-      unit(0,s.floor);gl.generateMipmap(gl.TEXTURE_2D);return
-    }
-    const [R, G, B] = dl`)
-replace('s.buffers.push(buffer(s.block))',`if(s.id==='car'){
-      s.buffers.push(buffer(s.extra));at(2,4,gl.SHORT,10,0);at(3,1,gl.SHORT,10,8);s.extra=null
-    }else{
-    s.buffers.push(buffer(s.block))`)
-replace('if (s.norm) { s.buffers','}\n    if (s.norm) { s.buffers')
-replace("build('part', 'part-vert', 'part-frag');","gl[sc.id==='car'?'disable':'enable'](gl.CULL_FACE);build('part','part-vert',sc.id==='car'?'vehicle-frag':'part-frag');")
-replace('const e = eye(); return { ...e, k, side, view:',`const e = eye()
-    if(sc.id==='car'){
-      const [scale,cx,cy]=fitVehicle(sc,cam,e,Math.max(1,fw),Math.max(1,fh))
-      return {...e,k:scale,side:side+2*cx/(scale*w),view:[2*cam.far/(scale*w),2*cam.far/(scale*h),cam.far,under-2*cy/(scale*h)]}
-    }
-    return { ...e, k, side, view:`)
-replace('if (relight || repaint) { shine();', `const reduced=sc.id==='car' && !still && quality<.9
-    const solidCount=reduced?sc.dragCount:sc.solid
-    const indexOffset=reduced?sc.t*4:0
-    if (relight || repaint) { shine();`)
-html=html.replaceAll('gl.drawElements(gl.TRIANGLES, sc.solid, gl.UNSIGNED_INT, 0)', 'gl.drawElements(gl.TRIANGLES, solidCount, gl.UNSIGNED_INT, indexOffset)')
-replace('Arrow keys turn, plus and minus zoom.', 'Arrow keys turn, plus and minus zoom. Number keys 1 through 8 select Fortuner camera views.')
-replace('  function view() {', src('angles.js').replace('VEHICLE_VIEWS',JSON.stringify(walkaround))+'\n  function view() {')
-replace('pages.camera.replaceChildren(group(', "pages.camera.replaceChildren(group(...(sc.id==='car'?[angleMenu()]:[]),")
-replace('cam.yaw -= a;', 'clearAngle();cam.yaw -= a;')
-replace('if (!cam) return; const s = { ArrowLeft', "if (!cam) return; if(sc.id==='car' && /^[1-8]$/.test(e.key)){e.preventDefault();setAngle(walkaround[Number(e.key)-1]);return} const s = { ArrowLeft")
-replace("act('Reset camera', () => { reset();", "act('Reset camera', () => { glide=false;rack=null; if(sc.id==='car')now_.focus=copy(sc.first.focus); reset();")
-replace("lamp = which = 0; reset();", "lamp = which = 0;glide=false;rack=null;reset();")
-replace('sc = s; now_ = s.state;', 'glide=false;rack=null;sc = s; now_ = s.state;')
-html=html.replaceAll("'studio:' + s.id", "(s.id==='car'?'fortuner24:':'studio:') + s.id").replaceAll("'studio:' + sc.id", "(sc.id==='car'?'fortuner24:':'studio:') + sc.id")
+replace('/* VEHICLE_FRAGMENT */',src('automotive.frag'))
+replace('/* VEHICLE_DECODER */',viewer)
+replace('/* VEHICLE_ANGLES */',src('angles.js').replace('VEHICLE_VIEWS',JSON.stringify(walkaround)))
+replace('VEHICLE_DATA',b64(packed))
+replace('VEHICLE_DEFAULTS',JSON.stringify(car))
 writeFileSync('out/index.html',html)
 console.log('Studio HTML',Math.round(html.length/1024),'KiB')

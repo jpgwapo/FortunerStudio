@@ -1,0 +1,82 @@
+{
+  "lamps": [
+    {
+      "name": "back",
+      "on": true,
+      "round": 87.2,
+      "up": 43.2,
+      "away": 10,
+      "wide": 18,
+      "tall": 10.96,
+      "soft": 0.6,
+      "power": 1.588,
+      "tilt": 0,
+      "warm": 0.03
+    },
+    {
+      "name": "left",
+      "on": true,
+      "round": -0.3,
+      "up": 57,
+      "away": 10,
+      "wide": 18,
+      "tall": 4.17,
+      "soft": 0.6,
+      "power": 1.313,
+      "tilt": 0,
+      "warm": 0.03
+    },
+    {
+      "name": "right",
+      "on": true,
+      "round": 178.3,
+      "up": 57,
+      "away": 10,
+      "wide": 18,
+      "tall": 4.5,
+      "soft": 0.6,
+      "power": 1.035,
+      "tilt": 0,
+      "warm": 0.03
+    },
+    {
+      "name": "front",
+      "on": true,
+      "round": -90.6,
+      "up": 48.2,
+      "away": 10,
+      "wide": 18,
+      "tall": 9.12,
+      "soft": 1.95,
+      "power": 2.063,
+      "tilt": 0,
+      "warm": 0.03
+    },
+    {
+      "name": "top",
+      "on": true,
+      "round": 95.3,
+      "up": 90,
+      "away": 10,
+      "wide": 10.08,
+      "tall": 6.9,
+      "soft": 0.6,
+      "power": 1.772,
+      "tilt": 0,
+      "warm": 0.03
+    }
+  ],
+  "room": {
+    "up": 0.02,
+    "side": 0.046,
+    "floor": 0.46,
+    "cool": -0.05
+  },
+  "paper": [
+    0.87,
+    0.87,
+    0.87
+  ],
+  "sheet": "#dedede",
+  "power": 0.5946
+}

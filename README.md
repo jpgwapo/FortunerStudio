@@ -2,13 +2,15 @@
 
 ![Six views of the pearl white 2024 Toyota Fortuner in Blood Studio](six-views.png)
 
-Use **Code → Download ZIP** or clone this repository. Extract the ZIP if needed and open **index.html** in a browser with WebGL 2 and WebAssembly enabled. The vehicle, studio, and Blood runtime work offline. Keep the three neighbouring JavaScript files in place for the original camera, grinder, and cup scenes.
+Open **index.html** in a browser with WebGL 2 and WebAssembly enabled. If you downloaded the ZIP, extract it first. The file contains the entire offline viewer, including the model, studio and Blood runtime. It opens with only the Fortuner on the original gray backdrop.
 
-**Drag** to orbit, **scroll or pinch** to zoom, and **tap or click** a detail to focus on it. Shift-drag or drag with the right mouse button to pan. Open **Settings → Camera → View** to select an angle. Use the reset button at the top of Settings to restore the white paint, lights, lens and first view.
+**Drag** to orbit, **scroll or pinch** to zoom, and **tap or click** a detail to focus on it. Shift-drag or drag with the right mouse button to pan.
+
+Press **S** or hold one finger still on the screen to open the lens, camera, paint and lighting controls. Use **Camera → View** to select an angle. The reset button at the top restores the white paint, lights, lens and first view. Press **Esc** or tap the close button to return to the unobstructed view.
 
 ## Camera views
 
-Click the stage to use the number keys. Arrow keys turn the camera, and plus and minus change the zoom. The first six keys follow the order of the supplied vehicle photos.
+Use the number keys to jump to any of the eight views. Arrow keys turn the camera, and plus and minus change the zoom. The first six keys follow the order of the supplied vehicle photos.
 
 | Key | View | 1600 × 1200 render |
 | --- | --- | --- |
@@ -43,6 +45,7 @@ The script checks and tests the Blood package, compiles it, rebuilds the geometr
 - **source/src/geometry.mjs** and the panel modules define the mesh in millimetres.
 - **source/src/poses.mjs** stores the camera views in radians and metres.
 - **source/src/automotive.frag** contains the car materials and reflections.
-- **source/src/studio.html** is the supplied studio template. Open the built **index.html** to use the viewer.
+- **source/src/lighting.json** stores the original light and backdrop settings.
+- **source/src/studio.html** contains the studio adapted for the Fortuner. Open the built **index.html** to use the viewer.
 
-The original studio template retains its credits, including the lens blur attribution to Bloodshot by Anomaly. The project uses the supplied studio archive and preserves the three other scene assets unchanged.
+The original studio template retains its credits, including the lens blur attribution to Bloodshot by Anomaly.
